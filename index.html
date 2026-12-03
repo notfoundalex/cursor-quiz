@@ -60,8 +60,6 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .cabecera{display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);
   font-size:.9rem;margin-bottom:12px}
 .etiqueta-nivel{color:var(--nivel);font-weight:700}
-.barra{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-bottom:20px}
-.barra div{height:100%;width:100%;background:var(--accent)}
 .pregunta{font-size:clamp(1.2rem,4vw,1.6rem);margin-bottom:20px;line-height:1.35}
 .respuestas{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media (max-width:520px){.respuestas{grid-template-columns:1fr}}
@@ -81,10 +79,95 @@ table{width:100%;border-collapse:collapse;margin-top:16px}
 th,td{padding:10px 8px;text-align:left;border-bottom:1px solid var(--line)}
 td:last-child,th:last-child{text-align:right;font-family:var(--mono)}
 tr.yo td{color:var(--accent);font-weight:700}
+
+/* ============ Animaciones y alertas visuales ============ */
+
+/* Transiciones suaves en tarjetas (.panel) y botones de respuesta (.resp).
+   En tu código eran .card y .question-container; en este juego equivalen a .panel y .resp */
+.card, .question-container, .panel, .resp{
+  transition: all 0.3s ease-in-out;
+}
+
+/* Cada pantalla aparece con un fundido suave */
+.pantalla.activa{animation:aparecer .3s ease-out}
+@keyframes aparecer{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+/* Alertas visuales dinámicas */
+.alert-success {
+  animation: pulse-green 0.6s ease;
+  border: 2px solid #2ecc71 !important;
+  background-color: rgba(46, 204, 113, 0.1) !important;
+}
+
+.alert-error {
+  animation: shake 0.4s ease;
+  border: 2px solid #e74c3c !important;
+  background-color: rgba(231, 76, 60, 0.1) !important;
+}
+
+/* Animación de pulso para aciertos */
+@keyframes pulse-green {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.02); box-shadow: 0 0 20px rgba(46, 204, 113, 0.6); }
+  100% { transform: scale(1); }
+}
+
+/* Animación de vibración/sacudida para fallos */
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-5px); }   /* sacudida sutil */
+  40%, 80% { transform: translateX(5px); }
+}
+
+/* Estilo para el temporizador */
+.timer-bar {
+  width: 100%;
+  height: 6px;
+  background-color: var(--line); /* tu #ddd se veía muy claro sobre el fondo oscuro */
+  border-radius: 3px;
+  overflow: hidden;
+  margin-bottom: 15px;
+}
+
+.timer-progress {
+  height: 100%;
+  width: 100%;
+  background-color: #3498db;
+  /* Tu transición era de 1s; aquí la barra se actualiza cada 0,1 s, así que usamos 0,1 s */
+  transition: width 0.1s linear;
+}
+
+/* Las animaciones van en la tarjeta de la pregunta; los botones solo cambian de color */
+.resp.alert-success, .resp.alert-error{animation:none}
+.panel.alert-success{box-shadow:0 0 28px rgba(46,204,113,.45)}
+.panel.alert-error{box-shadow:0 0 18px rgba(231,76,60,.3)}
+
+/* Banner temporal con el mensaje aleatorio (flota arriba, no tapa los botones) */
+.banner{
+  position:fixed; left:50%; top:calc(14px + env(safe-area-inset-top,0px));
+  transform:translate(-50%,-160%); opacity:0; z-index:20;
+  width:min(92vw,520px); padding:14px 18px; border-radius:12px; border:2px solid;
+  text-align:center; font-family:var(--mono); pointer-events:none;
+  transition:transform .35s cubic-bezier(.2,1.4,.4,1), opacity .25s;
+}
+.banner.visible{transform:translate(-50%,0); opacity:1}
+.banner.ok{background:#173f2c; border-color:#2ecc71; box-shadow:0 0 26px rgba(46,204,113,.5)}
+.banner.ko{background:#4a1d1d; border-color:#e74c3c}
+.banner strong{display:block; font-size:1.2rem}
+.banner span{display:block; margin-top:4px; font-size:.85rem; color:#d6dbe8}
+
+/* Accesibilidad: sin animaciones si el sistema lo pide */
+@media (prefers-reduced-motion:reduce){
+  .pantalla.activa,.alert-success,.alert-error{animation:none}
+  .banner{transition:opacity .25s}
+}
 </style>
 </head>
 <body>
 <main>
+
+<!-- Banner temporal de feedback (lo rellena el JavaScript) -->
+<div class="banner" id="banner" role="status" aria-live="polite"></div>
 
 <!-- ============ 2. PANTALLAS (HTML) ============ -->
 
@@ -125,7 +208,7 @@ tr.yo td{color:var(--accent);font-weight:700}
       <span id="jProgreso"></span>
       <span id="jPuntos"></span>
     </div>
-    <div class="barra" id="jBarra"><div id="jBarraRel"></div></div>
+    <div class="timer-bar" id="jBarra"><div class="timer-progress" id="jBarraRel"></div></div>
     <h2 class="pregunta" id="jPregunta"></h2>
     <div class="respuestas" id="jRespuestas"></div>
     <div class="feedback" id="jFeedback"></div>
@@ -160,6 +243,9 @@ tr.yo td{color:var(--accent);font-weight:700}
 </section>
 
 </main>
+
+<!-- Librería de confeti -->
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
 
 <!-- Librería oficial de Supabase (versión fija) -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -219,7 +305,39 @@ const BANCO = [
   ]
 ];
 
+/* ============ 3b. MENSAJES DE FEEDBACK ============
+   Puedes añadir, quitar o cambiar frases libremente: se elige una al azar. */
+const FRASES_ACIERTO = [
+  "¡Imparable! 🚀",
+  "¡Ni Einstein se atrevió a tanto! 🧠",
+  "¡Eso ha sido un golpe de genio! ⚡",
+  "¡Leyenda viva del código! 🏆",
+  "¡Cursor te pide un autógrafo! ✍️",
+  "¡Tu cerebro compila a la primera! ✅",
+  "¡Máquina, fiera, titán! 🔥",
+  "¡Eres un nerd de leyenda! 🤓"
+];
+const FRASES_FALLO = [
+  "F en el chat 🫡",
+  "Houston, tenemos un problema 🛰️",
+  "Te has tropezado con tu propio éxito 🥴",
+  "Error 404: respuesta no encontrada 🔍",
+  "Tarea fallida con éxito 😅",
+  "Ni con Ctrl + Z se arregla esto ⏪",
+  "Funciona en mi máquina, pero aquí no 💻",
+  "Eso ha sido más raro que un bug en viernes 🐛"
+];
+const FRASES_TIEMPO = [
+  "¡Se acabó el tiempo! ⏰",
+  "Time out: el reloj no perdona ⌛",
+  "Más lento que un npm install 🐌",
+  "¿Te has dormido sobre el teclado? 💤"
+];
+
 /* ============ 4. ESTADO DEL JUEGO ============ */
+// Milisegundos que se ve el resultado antes de pasar sola a la siguiente (modo temporizador)
+const PAUSA_AUTO = 1500;
+
 let preguntas = [];   // las 30 preguntas ya preparadas (con opciones mezcladas)
 let juego = null;     // { nombre, modo, i, puntos, aciertos, bloqueado, temporizador }
 
@@ -333,6 +451,38 @@ async function actualizarContadores(){
 
 /* ============ 6. FLUJO DEL JUEGO ============ */
 
+// Lanza confeti. Solo se llama cuando el jugador ACIERTA una pregunta.
+// Si la librería no cargó (sin internet) o el sistema pide menos movimiento, no hace nada.
+function lanzarConfeti(){
+  if (typeof confetti !== "function") return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
+}
+
+// Elige una frase al azar sin repetir la anterior de la misma lista
+const ultimaFrase = {};
+function frasePorAzar(lista, clave){
+  let i;
+  do { i = Math.floor(Math.random() * lista.length); }
+  while (lista.length > 1 && i === ultimaFrase[clave]);
+  ultimaFrase[clave] = i;
+  return lista[i];
+}
+
+// Enseña el banner arriba unos segundos. tipo: "ok" (verde) o "ko" (rojo)
+let temporizadorBanner;
+function mostrarBanner(tipo, titulo, detalle){
+  const b = $("banner");
+  clearTimeout(temporizadorBanner);
+  b.className = "banner " + tipo;           // reinicia el estado
+  const t = document.createElement("strong"); t.textContent = titulo;
+  const d = document.createElement("span");   d.textContent = detalle;
+  b.replaceChildren(t, d);
+  void b.offsetWidth;                         // fuerza el reinicio de la animación
+  b.classList.add("visible");
+  temporizadorBanner = setTimeout(() => b.classList.remove("visible"), 2200);
+}
+
 function empezar(modo){
   const nombre = $("nombre").value.trim();
   if (!nombre){
@@ -365,6 +515,7 @@ function mostrarPregunta(){
   const n = NIVELES[p.nivel];
   juego.bloqueado = false;
   clearInterval(juego.temporizador);
+  $("juegoCaja").classList.remove("alert-success", "alert-error");
 
   $("juegoCaja").style.setProperty("--nivel", n.color);
   $("jNivel").textContent = n.titulo;
@@ -449,15 +600,43 @@ function responder(k){
     }
     juego.puntos += ganados;
     juego.aciertos++;
+    lanzarConfeti();
   }
   mostrarCorrecta();
-  if (k >= 0 && !acierto) $("jRespuestas").children[k].classList.add("apagada");
+  const botones = $("jRespuestas").children;
+  const card = $("juegoCaja");
+  const textoCorrecta = p.opciones.find(o => o.ok).t;
+
+  // La respuesta correcta se marca siempre en verde
+  p.opciones.forEach((o, idx) => { if (o.ok) botones[idx].classList.add("alert-success"); });
+
+  if (acierto){
+    card.classList.add("alert-success");                       // pulso y brillo verde
+    mostrarBanner("ok", frasePorAzar(FRASES_ACIERTO, "ok"), "+" + ganados + " puntos");
+  } else {
+    card.classList.add("alert-error");                         // sacudida roja sutil
+    if (k >= 0){
+      botones[k].classList.remove("apagada");                  // tu respuesta fallida, bien visible
+      botones[k].classList.add("alert-error");
+    }
+    const frase = k === -1 ? frasePorAzar(FRASES_TIEMPO, "t") : frasePorAzar(FRASES_FALLO, "ko");
+    mostrarBanner("ko", frase, "La correcta era: " + textoCorrecta);
+  }
   $("jPuntos").textContent = juego.puntos + " pts";
 
   const msg = document.createElement("strong");
   msg.textContent = acierto ? "¡Correcto! +" + ganados : (k === -1 ? "Se acabó el tiempo" : "Incorrecto");
   const ultima = juego.i === preguntas.length - 1;
   $("jFeedback").replaceChildren(msg, boton(ultima ? "Ver resultado" : "Siguiente", "btn", siguiente));
+
+  // Modo temporizador: pasa sola a la siguiente tras una breve pausa.
+  // Comprobamos que seguimos en la misma partida y pregunta por si pulsaste "Siguiente" antes.
+  if (juego.modo === "timer"){
+    const partida = juego, numero = juego.i;
+    setTimeout(() => {
+      if (juego === partida && juego.i === numero) siguiente();
+    }, PAUSA_AUTO);
+  }
 }
 
 // Avanza a la siguiente pregunta; si cambia el nivel, muestra la transición
