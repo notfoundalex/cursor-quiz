@@ -156,6 +156,22 @@ tr.yo td{color:var(--accent);font-weight:700}
 .banner strong{display:block; font-size:1.2rem}
 .banner span{display:block; margin-top:4px; font-size:.85rem; color:#d6dbe8}
 
+/* Perfil, barra de XP y cajón de mejoras */
+.perfil-fila{display:flex;align-items:center;gap:12px}
+.perfil-datos{flex:1;display:flex;flex-direction:column;min-width:0}
+.perfil-datos strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.avatar{width:48px;height:48px;border-radius:50%;background:var(--line);display:grid;place-items:center;
+  font-family:var(--mono);font-weight:700;overflow:hidden;flex:none}
+.avatar img{width:100%;height:100%;object-fit:cover}
+.xp-bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:14px 0 4px}
+.xp-bar div{height:100%;width:0;background:var(--accent);transition:width .6s ease}
+textarea,select{width:100%;padding:12px;font:inherit;color:var(--text);background:var(--bg);
+  border:2px solid var(--line);border-radius:8px}
+textarea{resize:vertical}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;
+  padding:24px;width:min(92vw,480px)}
+dialog::backdrop{background:rgba(0,0,0,.65)}
+
 /* Accesibilidad: sin animaciones si el sistema lo pide */
 @media (prefers-reduced-motion:reduce){
   .pantalla.activa,.alert-success,.alert-error{animation:none}
@@ -171,13 +187,27 @@ tr.yo td{color:var(--accent);font-weight:700}
 
 <!-- ============ 2. PANTALLAS (HTML) ============ -->
 
+<!-- Inicio de sesión -->
+<section id="login" class="pantalla activa">
+  <h1 class="titulo">Cursor Quiz<span class="caret"></span></h1>
+  <p class="muted">Inicia sesión para jugar, subir de nivel y entrar en la clasificación.</p>
+  <div class="panel">
+    <button class="btn" id="btnGoogle" disabled>Entrar con Google</button>
+    <p class="muted" id="loginMsg">Comprobando sesión…</p>
+  </div>
+</section>
+
 <!-- Menú principal -->
-<section id="menu" class="pantalla activa">
+<section id="menu" class="pantalla">
   <h1 class="titulo">Cursor Quiz<span class="caret"></span></h1>
   <p class="muted">30 preguntas para dominar el editor con IA. Tres niveles: Rookie, Normie y Nerd.</p>
   <div class="panel">
-    <label for="nombre">Tu nombre</label>
-    <input type="text" id="nombre" maxlength="16" placeholder="Escribe tu nombre" autocomplete="off">
+    <div class="perfil-fila">
+      <div class="avatar" id="pAvatar"></div>
+      <div class="perfil-datos"><strong id="pNombre"></strong><span class="muted" id="pXp"></span></div>
+      <button class="btn sec" id="btnSalir">Salir</button>
+    </div>
+    <div class="xp-bar" id="pBarra"><div></div></div>
     <p class="error" id="error"></p>
     <div class="modos">
       <button class="modo" data-modo="normal"><strong>Modo Normal</strong><span>Sin límite de tiempo. Cada acierto suma puntos.</span></button>
@@ -186,7 +216,10 @@ tr.yo td{color:var(--accent);font-weight:700}
     </div>
   </div>
   <p class="contador">Personas que han jugado: <b id="jugadoresMenu">0</b></p>
-  <div class="fila"><button class="btn sec" id="verRanking">Ver clasificación</button></div>
+  <div class="fila">
+    <button class="btn sec" id="verRanking">Ver clasificación</button>
+    <button class="btn sec" id="btnFeedback">Cajón de mejoras</button>
+  </div>
 </section>
 
 <!-- Transición entre niveles -->
@@ -222,6 +255,8 @@ tr.yo td{color:var(--accent);font-weight:700}
     <h2>Puntuación total</h2>
     <div class="puntos" id="rPuntos">0</div>
     <p id="rDetalle"></p>
+    <div class="xp-bar" id="rBarra"><div></div></div>
+    <p class="muted" id="rXp"></p>
     <h3 style="margin-top:28px">Clasificación</h3>
     <div id="rTabla"></div>
     <p class="contador">Personas que han jugado: <b id="jugadoresRes">0</b></p>
@@ -241,6 +276,26 @@ tr.yo td{color:var(--accent);font-weight:700}
     <div class="fila"><button class="btn sec" id="kVolver">Volver al menú</button></div>
   </div>
 </section>
+
+<!-- Cajón de mejoras -->
+<dialog id="modalFb">
+  <h2>Cajón de mejoras</h2>
+  <p class="muted">Cuéntame qué mejorarías o qué ha fallado.</p>
+  <label for="fbCategoria">Categoría</label>
+  <select id="fbCategoria">
+    <option value="sugerencia">Sugerencia</option>
+    <option value="error">Reportar un fallo</option>
+    <option value="mejora">Propuesta de mejora</option>
+    <option value="otro">Otro</option>
+  </select>
+  <label for="fbTexto">Mensaje</label>
+  <textarea id="fbTexto" rows="5" maxlength="1000" placeholder="Escribe aquí (máximo 1000 caracteres)"></textarea>
+  <p class="muted" id="fbMsg" role="status"></p>
+  <div class="fila">
+    <button class="btn" id="fbEnviar">Enviar</button>
+    <button class="btn sec" id="fbCancelar">Cancelar</button>
+  </div>
+</dialog>
 
 </main>
 
@@ -275,7 +330,13 @@ const BANCO = [
     ["¿Qué símbolo se usa en el chat para mencionar archivos, carpetas y otro contexto?", "@", "#", "$", "%"],
     ["¿Qué puede hacer el modo Agent?", "Editar archivos y ejecutar comandos de terminal", "Solo responder preguntas", "Solo cambiar el tema del editor", "Solo mostrar documentación"],
     ["¿Puedes usar extensiones de VS Code en Cursor?", "Sí, en general son compatibles", "No, es imposible", "Solo las de pago", "Solo las de Python"],
-    ["¿Dónde se guardan las reglas del proyecto en la forma actual de Cursor?", "En la carpeta .cursor/rules", "En la carpeta /rules-ai", "En el archivo package.json", "En la carpeta node_modules"]
+    ["¿Dónde se guardan las reglas del proyecto en la forma actual de Cursor?", "En la carpeta .cursor/rules", "En la carpeta /rules-ai", "En el archivo package.json", "En la carpeta node_modules"],
+    ["¿Qué es Cursor Tab?", "Un autocompletado con IA que predice tu siguiente código", "Un navegador web integrado", "Un gestor de pestañas del sistema", "Un cliente de correo"],
+    ["¿Qué atajo abre un archivo del proyecto escribiendo su nombre?", "Ctrl/Cmd + P", "Ctrl/Cmd + W", "Ctrl/Cmd + Q", "Ctrl/Cmd + Z"],
+    ["¿Qué atajo guarda el archivo actual?", "Ctrl/Cmd + S", "Ctrl/Cmd + A", "Ctrl/Cmd + X", "Ctrl/Cmd + F5"],
+    ["¿Qué atajo abre o cierra la terminal integrada?", "Ctrl + ` (acento grave)", "Ctrl + 1", "Alt + F4", "Ctrl + Tab"],
+    ["¿Qué significan las siglas IDE?", "Entorno de desarrollo integrado", "Interfaz de datos externos", "Intérprete de diseño estático", "Índice de errores"],
+    ["¿Qué botón aplica en tu archivo el código que te propone el chat?", "Apply", "Print", "Rename", "Share"]
   ],
   // ---- Nivel 1: Normie (intermedio) ----
   [
@@ -288,7 +349,13 @@ const BANCO = [
     ["¿Qué tipo de regla se adjunta automáticamente cuando coinciden ciertos archivos (globs)?", "Auto Attached", "Always Deleted", "Hidden", "Manual Only"],
     ["¿Qué opción de modelo deja que Cursor elija el modelo por ti?", "Auto", "Random", "Default.exe", "Lite"],
     ["¿Qué garantiza el Privacy Mode?", "Que tu código no se almacene ni se use para entrenar modelos", "Que el editor funcione sin internet", "Que el código se cifre en el disco", "Que nadie pueda ver tu pantalla"],
-    ["¿Qué atajo abre el panel del Agent en Cursor?", "Ctrl/Cmd + I", "Ctrl/Cmd + U", "Ctrl/Cmd + O", "Ctrl/Cmd + E"]
+    ["¿Qué atajo abre el panel del Agent en Cursor?", "Ctrl/Cmd + I", "Ctrl/Cmd + U", "Ctrl/Cmd + O", "Ctrl/Cmd + E"],
+    ["¿Qué mención permite que el chat busque información actual en internet?", "@Web", "@Wifi", "@Net.exe", "@Browser.dll"],
+    ["Si seleccionas código y pulsas Ctrl/Cmd + L, ¿qué ocurre?", "El código seleccionado se añade como contexto al chat", "Se borra el código", "Se ejecuta el código", "Se bloquea el archivo"],
+    ["¿Qué es una regla (Rule) en Cursor?", "Una instrucción persistente que guía a la IA en tu proyecto", "Una restricción del sistema operativo", "Un tipo de extensión de pago", "Un atajo de teclado"],
+    ["¿Qué práctica mejora más las respuestas del chat?", "Pedir una tarea clara y dar contexto con menciones @", "Escribir en mayúsculas", "Pedir todo sin dar detalles", "Cambiar de tema en cada mensaje"],
+    ["¿Qué puedes hacer con los cambios que propone la IA antes de aceptarlos?", "Revisarlos en un diff y aceptarlos o rechazarlos", "Nada, se aplican solos", "Solo copiarlos a mano", "Solo verlos en la terminal"],
+    ["¿Cómo se llama el archivo antiguo de reglas, hoy sustituido por .cursor/rules?", ".cursorrules", ".cursorconfig", ".aiignore", ".rulebook"]
   ],
   // ---- Nivel 2: Nerd (difícil) ----
   [
@@ -301,7 +368,13 @@ const BANCO = [
     ["¿Qué mención permite referenciar una conversación anterior?", "@Past Chats", "@History.log", "@Old", "@Back"],
     ["¿Cómo se llama el comando de la CLI para lanzar el agente desde la terminal?", "cursor-agent", "cursor-run", "ai-start", "agent.sh"],
     ["¿Qué son las User Rules?", "Reglas globales definidas en los ajustes que valen para todos los proyectos", "Normas de uso de la licencia", "Permisos de Git", "Alias de terminal"],
-    ["¿Qué ofrece el Max Mode?", "Mayor ventana de contexto en modelos compatibles", "Pantalla completa automática", "Más extensiones gratuitas", "Compilación más rápida"]
+    ["¿Qué ofrece el Max Mode?", "Mayor ventana de contexto en modelos compatibles", "Pantalla completa automática", "Más extensiones gratuitas", "Compilación más rápida"],
+    ["¿Cómo se comunica Cursor con un servidor MCP local que corre en tu equipo?", "Mediante stdio (entrada y salida estándar)", "Mediante correo electrónico", "Mediante Bluetooth", "Mediante impresora de red"],
+    ["¿Qué tipo de regla se incluye siempre en el contexto?", "Always", "Sometimes", "Never", "Random"],
+    ["¿Qué tipo de regla puede aplicar la IA cuando su descripción le parece relevante?", "Agent Requested", "Hidden Mode", "Silent Rule", "Admin Only"],
+    ["¿Qué archivo define los servidores MCP de un proyecto?", ".cursor/mcp.json", "package-mcp.xml", ".mcprc.txt", "servers.ini"],
+    ["¿Qué hace el comando cursor . en la terminal (con el comando instalado)?", "Abre la carpeta actual en Cursor", "Borra la carpeta actual", "Reinicia el sistema", "Actualiza Node.js"],
+    ["¿Qué estructura tiene un archivo de regla .mdc?", "Metadatos (frontmatter) seguidos de contenido en Markdown", "Un binario cifrado", "Solo una línea de texto", "Una hoja de cálculo"]
   ]
 ];
 
@@ -360,79 +433,168 @@ function mezclar(lista){
   return lista;
 }
 
-// Convierte el banco en una lista plana de 30 preguntas con opciones mezcladas
-function prepararPreguntas(){
+// Cada nivel tiene más preguntas de las que se juegan: en cada partida se eligen 10.
+const POR_NIVEL = 10;
+const PREFIJOS = ["rookie", "normie", "nerd"];
+// IMPORTANTE: las preguntas nuevas se añaden SIEMPRE al final de su nivel. El id
+// (por ejemplo "nerd-3") es su posición en el banco y el progreso guardado depende de él.
+
+let progreso = {};   // { "rookie-0": { aciertos, fallos } } del usuario actual
+
+// Elige las preguntas de un nivel dando prioridad a las que aún no has acertado
+function elegirDeNivel(bloque, nivel){
+  const candidatas = bloque.map((q, idx) => {
+    const id = PREFIJOS[nivel] + "-" + idx;
+    const pr = progreso[id];
+    // 0 = nunca vista, 1 = vista pero nunca acertada, 2+ = acertada (cuantas más veces, menos prioridad)
+    const prioridad = !pr ? 0 : (pr.aciertos === 0 ? 1 : 1 + pr.aciertos);
+    return { id, q, nivel, prioridad, azar: Math.random() };
+  });
+  candidatas.sort((a, b) => a.prioridad - b.prioridad || a.azar - b.azar); // empates al azar
+  return mezclar(candidatas.slice(0, POR_NIVEL));                           // y se mezcla el orden
+}
+
+// Prepara la lista de preguntas de la partida (con las opciones mezcladas)
+function prepararPreguntas(modo){
   preguntas = [];
   BANCO.forEach((bloque, nivel) => {
-    bloque.forEach(([enunciado, ...opts]) => {
+    // Modo estudio: todo el banco, en orden. Resto de modos: selección variada
+    const elegidas = modo === "estudio"
+      ? bloque.map((q, idx) => ({ id: PREFIJOS[nivel] + "-" + idx, q, nivel }))
+      : elegirDeNivel(bloque, nivel);
+    elegidas.forEach(({ id, q, nivel }) => {
+      const [enunciado, ...opts] = q;
       // La primera opción es la correcta: la marcamos antes de mezclar
       const opciones = mezclar(opts.map((t, k) => ({ t, ok: k === 0 })));
-      preguntas.push({ nivel, enunciado, opciones });
+      preguntas.push({ id, nivel, enunciado, opciones });
     });
   });
 }
 
-/* ============ 5. SUPABASE (clasificación online) ============
-   Cada partida terminada es una fila en la tabla "clasificacion" con solo
-   nombre y puntos. El contador de jugadores es el número de filas.
-   La clave "publishable" es pública por diseño: la seguridad real la dan
-   las políticas RLS que creas en Supabase. */
+/* ============ 5. SUPABASE: sesión con Google, perfil y datos online ============
+   La clave "publishable" es pública por diseño. La seguridad real está en Supabase:
+   políticas RLS y funciones del servidor (registrar_partida, obtener_top...).
+   El navegador NUNCA escribe XP ni nivel directamente. */
 const SUPABASE_URL = "https://bdmpmzxbzcgqxfmuurfx.supabase.co";
 const SUPABASE_KEY = "sb_publishable_5DJFj0_GZUd2OyRYGywNBw_s46itSwN";
 
-// Cliente de Supabase. Si la librería no carga (sin internet) queda en null:
-// las funciones de abajo capturan el error y el juego sigue funcionando.
+// La sesión se guarda sola en el navegador (persistSession) y se renueva (autoRefreshToken)
 const supabaseClient = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
-// ============ FUNCIONES ONLINE (SUPABASE) ============
-// Guarda una partida. Devuelve true si se guardó bien.
-async function guardarPuntuacionOnline(nombre, puntos){
-  try {
-    const { error } = await supabaseClient
-      .from('clasificacion')
-      .insert([{ nombre, puntos }]);
+let perfil = null; // { id, nombre, avatar_url, xp, level, partidas }
 
-    if (error) {
-      console.error("Error al guardar en Supabase:", error.message);
-      return false;
-    }
-    return true;
-  } catch (e) {
-    console.error("Error inesperado:", e.message || e);
-    return false;
-  }
+const primerNombre = n => (n || "").trim().split(" ")[0] || "Jugador";
+
+// ---- Nivel y XP: misma fórmula que el servidor (el nivel N empieza en 250 * (N-1)^2 XP)
+const nivelDesdeXp = xp => Math.floor(Math.sqrt(Math.max(xp, 0) / 250)) + 1;
+const xpDeNivel = n => 250 * (n - 1) * (n - 1);
+
+// Rellena una barra de XP (div.xp-bar con un div dentro) y su texto
+function pintarBarraXP(barra, texto){
+  const n = nivelDesdeXp(perfil.xp), base = xpDeNivel(n), sig = xpDeNivel(n + 1);
+  barra.firstElementChild.style.width = ((perfil.xp - base) / (sig - base) * 100) + "%";
+  texto.textContent = "Nivel " + n + " · " + perfil.xp + " / " + sig + " XP";
 }
 
-// Lee las puntuaciones y el total de partidas jugadas
-async function obtenerDatosOnline(){
-  try {
-    const { data, error, count } = await supabaseClient
-      .from('clasificacion')
-      .select('*', { count: 'exact' });
-    if (error) throw error;
-    return { scores: data || [], jugadores: count !== null ? count : (data ? data.length : 0) };
-  } catch (e) {
-    console.error("Error al leer Supabase:", e.message || e);
-    return { scores: [], jugadores: 0 };
-  }
+function pintarPerfilMenu(){
+  if (!perfil) return;
+  $("pNombre").textContent = perfil.nombre || "Jugador";
+  const av = $("pAvatar"), inicial = primerNombre(perfil.nombre).charAt(0).toUpperCase();
+  av.replaceChildren();
+  if (perfil.avatar_url){
+    const img = document.createElement("img");
+    img.src = perfil.avatar_url; img.alt = ""; img.referrerPolicy = "no-referrer";
+    img.onerror = () => { av.replaceChildren(); av.textContent = inicial; };
+    av.appendChild(img);
+  } else av.textContent = inicial;
+  pintarBarraXP($("pBarra"), $("pXp"));
 }
 
-// Dibuja el Top 10 dentro de "contenedor". "yo" ({n, s}) resalta tu fila.
+// ---- Login / logout
+function iniciarSesionGoogle(){
+  if (!supabaseClient) return;
+  $("btnGoogle").disabled = true;
+  supabaseClient.auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: window.location.origin + window.location.pathname }
+  });
+}
+async function cerrarSesion(){
+  if (supabaseClient) await supabaseClient.auth.signOut();
+}
+
+// Lee tu perfil (la fila la crea Supabase solo en el primer login). Reintenta por si tarda un instante.
+async function cargarPerfil(userId){
+  for (let intento = 0; intento < 3; intento++){
+    const { data, error } = await supabaseClient.from("profiles")
+      .select("id, nombre, avatar_url, xp, level, partidas").eq("id", userId).maybeSingle();
+    if (error) console.error("Supabase (perfil):", error.message);
+    if (data) return data;
+    await new Promise(r => setTimeout(r, 600));
+  }
+  return null;
+}
+
+// Se ejecuta al abrir la página y cada vez que cambia la sesión
+async function manejarSesion(session){
+  if (!session){
+    perfil = null;
+    $("btnGoogle").disabled = false;
+    $("loginMsg").textContent = "";
+    mostrar("login");
+    return;
+  }
+  if (perfil && perfil.id === session.user.id) return; // ya cargado (p. ej. al volver a la pestaña)
+  perfil = await cargarPerfil(session.user.id);
+  if (!perfil){
+    $("loginMsg").textContent = "No se pudo cargar tu perfil. Recarga la página.";
+    $("btnGoogle").disabled = false;
+    mostrar("login");
+    return;
+  }
+  pintarPerfilMenu();
+  actualizarContadores();
+  if ($("login").classList.contains("activa")) mostrar("menu");
+}
+
+// ---- Datos online
+// Preguntas ya vistas/acertadas por ti (para rotar)
+async function cargarProgreso(){
+  progreso = {};
+  if (!supabaseClient) return;
+  const { data, error } = await supabaseClient.from("progreso_preguntas").select("pregunta_id, aciertos, fallos");
+  if (error){ console.error("Supabase (progreso):", error.message); return; }
+  data.forEach(r => { progreso[r.pregunta_id] = { aciertos: r.aciertos, fallos: r.fallos }; });
+}
+
+// Guarda la partida en el servidor, que calcula XP y nivel. Devuelve { ok, error }
+async function registrarPartida(puntos, aciertos, detalle){
+  if (!supabaseClient) return { ok: false, error: "Sin conexión con el servidor." };
+  const { data, error } = await supabaseClient.rpc("registrar_partida",
+    { p_puntos: puntos, p_aciertos: aciertos, p_detalle: detalle });
+  if (error){ console.error("Supabase (partida):", error.message); return { ok: false, error: error.message }; }
+  const fila = Array.isArray(data) ? data[0] : data;
+  perfil.xp = fila.nuevo_xp; perfil.level = fila.nuevo_nivel; perfil.partidas = fila.total_partidas;
+  return { ok: true };
+}
+
+// Top 10 (nombre de pila + mejor puntuación). "yo" ({n, s}) resalta tu fila si coincide.
 async function pintarRanking(contenedor, yo){
   contenedor.textContent = "Cargando clasificación…";
-  const d = await obtenerDatosOnline();
-  const top = d.scores.slice().sort((a, b) => b.puntos - a.puntos).slice(0, 10);
-  if (top.length === 0){
-    contenedor.textContent = "Todavía no hay puntuaciones (o no se pudo conectar).";
+  const { data, error } = supabaseClient
+    ? await supabaseClient.rpc("obtener_top", { p_limite: 10 })
+    : { data: null, error: { message: "sin conexión" } };
+  if (error || !data || data.length === 0){
+    if (error) console.error("Supabase (ranking):", error.message);
+    contenedor.textContent = error ? "No se pudo cargar la clasificación." : "Todavía no hay puntuaciones.";
     return;
   }
   const tabla = document.createElement("table");
   tabla.innerHTML = "<tr><th>#</th><th>Jugador</th><th>Puntos</th></tr>";
-  let marcada = false; // resaltamos solo la primera fila que coincida con tu partida
-  top.forEach((e, k) => {
+  let marcada = false;
+  data.forEach((e, k) => {
     const fila = document.createElement("tr");
     if (yo && !marcada && e.nombre === yo.n && e.puntos === yo.s){ fila.className = "yo"; marcada = true; }
-    // textContent evita que un nombre con símbolos raros rompa la página
     [k + 1, e.nombre, e.puntos].forEach(v => {
       const td = document.createElement("td");
       td.textContent = v;
@@ -443,10 +605,22 @@ async function pintarRanking(contenedor, yo){
   contenedor.replaceChildren(tabla);
 }
 
-// Actualiza los 3 contadores de "personas que han jugado"
+// Personas distintas que han jugado
 async function actualizarContadores(){
-  const d = await obtenerDatosOnline();
-  ["jugadoresMenu", "jugadoresRes", "jugadoresRank"].forEach(id => $(id).textContent = d.jugadores);
+  let texto = "–";
+  if (supabaseClient){
+    const { data, error } = await supabaseClient.rpc("obtener_total_jugadores");
+    if (!error && data !== null) texto = data;
+  }
+  ["jugadoresMenu", "jugadoresRes", "jugadoresRank"].forEach(id => $(id).textContent = texto);
+}
+
+// Cajón de mejoras: solo se puede ENVIAR (la política RLS impide leer lo de otros)
+async function enviarFeedback(categoria, mensaje){
+  if (!supabaseClient) return { ok: false };
+  const { error } = await supabaseClient.from("feedback").insert({ category: categoria, message: mensaje });
+  if (error) console.error("Supabase (feedback):", error.message);
+  return { ok: !error };
 }
 
 /* ============ 6. FLUJO DEL JUEGO ============ */
@@ -483,16 +657,14 @@ function mostrarBanner(tipo, titulo, detalle){
   temporizadorBanner = setTimeout(() => b.classList.remove("visible"), 2200);
 }
 
-function empezar(modo){
-  const nombre = $("nombre").value.trim();
-  if (!nombre){
-    $("error").textContent = "Escribe tu nombre para empezar.";
-    $("nombre").focus();
-    return;
-  }
+async function empezar(modo){
+  if (!perfil) return;
   $("error").textContent = "";
-  prepararPreguntas();
-  juego = { nombre, modo, i: 0, puntos: 0, aciertos: 0, bloqueado: false, temporizador: null };
+  // Cargamos lo que ya has acertado para priorizar preguntas nuevas (no hace falta en estudio)
+  if (modo === "estudio") progreso = {}; else await cargarProgreso();
+  prepararPreguntas(modo);
+  juego = { nombre: perfil.nombre, modo, i: 0, puntos: 0, aciertos: 0, bloqueado: false,
+            temporizador: null, detalle: [] };
   mostrarTransicion(0, null); // el primer nivel también tiene pantalla de título
 }
 
@@ -503,9 +675,10 @@ function mostrarTransicion(nuevo, previo){
   $("transPrevio").textContent = previo === null ? "" : "Has completado el nivel " + NIVELES[previo].titulo + ".";
   $("transSub").textContent = "Nivel " + n.dificultad;
   $("transNombre").textContent = n.titulo;
+  const cuantas = preguntas.filter(q => q.nivel === nuevo).length;
   $("transInfo").textContent = juego.modo === "timer"
-    ? "10 preguntas · " + n.tiempo + " segundos por pregunta"
-    : "10 preguntas";
+    ? cuantas + " preguntas · " + n.tiempo + " segundos por pregunta"
+    : cuantas + " preguntas";
   $("transBtn").onclick = mostrarPregunta;
   mostrar("transicion");
 }
@@ -589,6 +762,7 @@ function responder(k){
 
   const p = preguntas[juego.i];
   const acierto = k >= 0 && p.opciones[k].ok;
+  juego.detalle.push({ id: p.id, ok: acierto }); // para guardar tu progreso por pregunta
   let ganados = 0;
 
   if (acierto){
@@ -651,15 +825,27 @@ function siguiente(){
 
 // Fin de la partida: enseña el resultado, guarda la puntuación online y carga la clasificación
 async function terminar(){
+  const nivelAntes = nivelDesdeXp(perfil.xp);
   $("rNombre").textContent = juego.nombre;
   $("rPuntos").textContent = juego.puntos;
   $("rDetalle").textContent = "Aciertos: " + juego.aciertos + " de " + preguntas.length;
-  $("rTabla").textContent = "Guardando tu puntuación…";
+  $("rXp").textContent = "";
+  $("rBarra").firstElementChild.style.width = "0%";
+  $("rTabla").textContent = "Guardando tu partida…";
   mostrar("resultado");
 
-  const guardada = await guardarPuntuacionOnline(juego.nombre, juego.puntos);
-  if (!guardada) $("rDetalle").textContent += " · No se pudo guardar tu puntuación online.";
-  await pintarRanking($("rTabla"), { n: juego.nombre, s: juego.puntos });
+  // El servidor valida la partida y calcula XP y nivel
+  const res = await registrarPartida(juego.puntos, juego.aciertos, juego.detalle);
+  if (res.ok){
+    $("rDetalle").textContent += " · +" + juego.puntos + " XP";
+    pintarBarraXP($("rBarra"), $("rXp"));
+    pintarPerfilMenu();
+    const nivelAhora = nivelDesdeXp(perfil.xp);
+    if (nivelAhora > nivelAntes) mostrarBanner("ok", "¡Subes al nivel " + nivelAhora + "! 🎉", "Sigue así");
+  } else {
+    $("rDetalle").textContent += " · No se pudo guardar la partida: " + res.error;
+  }
+  await pintarRanking($("rTabla"), { n: primerNombre(juego.nombre), s: juego.puntos });
   actualizarContadores();
 }
 
@@ -669,9 +855,37 @@ $("verRanking").onclick = () => { pintarRanking($("kTabla")); actualizarContador
 $("kVolver").onclick = () => mostrar("menu");
 $("rMenu").onclick = () => mostrar("menu");
 $("rOtra").onclick = () => empezar(juego.modo);
-$("nombre").addEventListener("keydown", e => { if (e.key === "Enter") empezar("normal"); });
+$("btnGoogle").onclick = iniciarSesionGoogle;
+$("btnSalir").onclick = cerrarSesion;
 
-actualizarContadores();
+// Cajón de mejoras (ventana modal)
+$("btnFeedback").onclick = () => { $("fbMsg").textContent = ""; $("modalFb").showModal(); };
+$("fbCancelar").onclick = () => $("modalFb").close();
+$("fbEnviar").onclick = async () => {
+  const mensaje = $("fbTexto").value.trim();
+  if (!mensaje){ $("fbMsg").textContent = "Escribe un mensaje antes de enviar."; return; }
+  $("fbEnviar").disabled = true;
+  const res = await enviarFeedback($("fbCategoria").value, mensaje);
+  $("fbEnviar").disabled = false;
+  if (res.ok){
+    $("fbMsg").textContent = "¡Gracias! Tu mensaje se ha enviado.";
+    $("fbTexto").value = "";
+    setTimeout(() => $("modalFb").close(), 1200);
+  } else {
+    $("fbMsg").textContent = "No se pudo enviar. Inténtalo de nuevo.";
+  }
+};
+
+// Arranque: Supabase avisa de la sesión guardada (o de que no hay ninguna)
+if (supabaseClient){
+  supabaseClient.auth.onAuthStateChange((evento, session) => {
+    if (evento === "TOKEN_REFRESHED") return;
+    // setTimeout evita bloqueos al llamar a Supabase desde dentro de este aviso
+    setTimeout(() => manejarSesion(session), 0);
+  });
+} else {
+  $("loginMsg").textContent = "No se pudo cargar Supabase. Revisa tu conexión.";
+}
 </script>
 </body>
 </html>
