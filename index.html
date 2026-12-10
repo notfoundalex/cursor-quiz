@@ -357,6 +357,24 @@ dialog{max-height:90vh;overflow:auto}
     <input type="text" id="mCodigo" maxlength="5" placeholder="ABCDE" autocomplete="off" style="text-transform:uppercase">
     <div class="fila"><button class="btn" id="mUnirse">Unirse a la sala</button></div>
     <p class="error" id="mMsg"></p>
+
+    <hr style="border:0;border-top:1px solid var(--line);margin:24px 0">
+    <h3>Amigos e invitaciones</h3>
+    <div id="listaInvitacionesSala" style="display:grid;gap:8px;margin-bottom:16px"></div>
+
+    <label for="amBuscar">Buscar jugador por @username</label>
+    <div class="fila" style="margin-top:8px">
+      <input type="text" id="amBuscar" maxlength="20" placeholder="ej: alex_dev" autocomplete="off" style="flex:1">
+      <button class="btn sec" id="amBtnBuscar" type="button">Buscar</button>
+    </div>
+    <p class="muted" id="amMsg" role="status"></p>
+    <div id="amResultados" style="display:grid;gap:8px;margin-top:10px"></div>
+
+    <h4 style="margin:18px 0 8px;font-family:var(--mono)">Solicitudes pendientes</h4>
+    <div id="amSolicitudes" style="display:grid;gap:8px"></div>
+
+    <h4 style="margin:18px 0 8px;font-family:var(--mono)">Mis amigos</h4>
+    <div id="amLista" style="display:grid;gap:8px"></div>
   </div>
 </section>
 
@@ -365,7 +383,11 @@ dialog{max-height:90vh;overflow:auto}
   <div class="panel">
     <p class="muted" id="lModo"></p>
     <h2>Código: <span class="codigo" id="lCodigo"></span></h2>
-    <div class="fila" style="margin-top:8px"><button class="btn sec" id="lCopiar">Copiar código</button></div>
+    <div class="fila" style="margin-top:8px">
+      <button class="btn sec" id="lCopiar" type="button">Copiar código</button>
+      <button class="btn sec" id="lInvitarAmigo" type="button">Invitar amigo</button>
+    </div>
+    <div id="lPanelAmigos" hidden style="margin-top:12px;padding:12px;background:var(--bg);border:1px solid var(--line);border-radius:10px"></div>
     <div class="marcador" id="lEquipos"></div>
     <p class="muted" id="lEstado"></p>
     <div class="fila">
@@ -608,7 +630,7 @@ const EXPLICACIONES = [
     "En la terminal, Ctrl/Cmd + K convierte una descripción en un comando.",
     "Auto Attached se adjunta sola al trabajar con archivos que coinciden con sus patrones.",
     "Auto deja que Cursor elija el modelo más adecuado por ti.",
-    "Con Privacy Mode tu código no se almacena ni se usa para entrenar modelos.",
+    "Con Privacy Mode tu código no se almacena ni se use para entrenar modelos.",
     "Ctrl/Cmd + I abre el panel del Agent.",
     "@Web permite que el chat consulte información actual de internet.",
     "Con código seleccionado, Ctrl/Cmd + L lo añade como contexto al chat.",
@@ -1626,7 +1648,166 @@ async function conectarSala(rpc, args){
   $("mMsg").textContent = "";
   await entrarEnSala(Array.isArray(data) ? data[0].out_sala : data);
 }
-$("btnOnline").onclick = () => { $("mMsg").textContent = ""; mostrar("multi"); };
+
+// ---- Amigos e invitaciones a sala
+function renderFilaUsuario(pr, textoBoton, claseBoton, onAccion){
+  const fila = document.createElement("div");
+  fila.className = "jug";
+  const sp = document.createElement("span");
+  pintarNombre(sp, pr.nombre, pr.estilo_nombre, "", pr.username);
+  fila.append(sp);
+  if (textoBoton && onAccion){
+    const btn = document.createElement("button");
+    btn.className = claseBoton || "btn sec";
+    btn.style.padding = "6px 12px";
+    btn.type = "button";
+    btn.textContent = textoBoton;
+    btn.onclick = onAccion;
+    fila.append(btn);
+  }
+  return fila;
+}
+
+async function cargarAmigosYInvitaciones(){
+  if (!supabaseClient || !perfil) return;
+
+  // 1. Invitaciones pendientes a sala
+  const { data: invs } = await supabaseClient
+    .from("invitaciones_sala")
+    .select("id, sala_id, remitente_id, estado")
+    .eq("destinatario_id", perfil.id)
+    .eq("estado", "pendiente");
+
+  const contInv = $("listaInvitacionesSala");
+  if (contInv){
+    contInv.replaceChildren();
+    if (invs && invs.length){
+      const idsSalas = [...new Set(invs.map(x => x.sala_id))];
+      const idsRem = [...new Set(invs.map(x => x.remitente_id))];
+      const [{ data: salasData }, { data: profsData }] = await Promise.all([
+        supabaseClient.from("salas").select("id, codigo, modo, estado").in("id", idsSalas),
+        supabaseClient.from("profiles").select("id, nombre, username").in("id", idsRem)
+      ]);
+      const mapaSalas = new Map((salasData || []).map(s => [s.id, s]));
+      const mapaProfs = new Map((profsData || []).map(p => [p.id, p]));
+
+      invs.forEach(inv => {
+        const s = mapaSalas.get(inv.sala_id);
+        const rem = mapaProfs.get(inv.remitente_id);
+        if (!s || s.estado !== "esperando") return;
+        const fila = document.createElement("div");
+        fila.className = "jug";
+        const txt = document.createElement("span");
+        txt.textContent = (rem?.nombre || rem?.username || "Jugador") + " te invita a " + s.modo + " (Código: " + s.codigo + ")";
+        const btn = document.createElement("button");
+        btn.className = "btn";
+        btn.style.padding = "6px 12px";
+        btn.type = "button";
+        btn.textContent = "Unirme";
+        btn.onclick = async () => {
+          await supabaseClient.from("invitaciones_sala").update({ estado: "aceptada" }).eq("id", inv.id);
+          await conectarSala("unirse_sala", { p_codigo: s.codigo });
+        };
+        fila.append(txt, btn);
+        contInv.appendChild(fila);
+      });
+    }
+  }
+
+  // 2. Amistades
+  const { data: rels } = await supabaseClient
+    .from("amistades")
+    .select("id, solicitante_id, receptor_id, estado")
+    .or(`solicitante_id.eq.${perfil.id},receptor_id.eq.${perfil.id}`)
+    .neq("estado", "rechazada");
+
+  const otrosIds = (rels || []).map(r => r.solicitante_id === perfil.id ? r.receptor_id : r.solicitante_id);
+  const { data: amigosProfs } = otrosIds.length
+    ? await supabaseClient.from("profiles").select("id, nombre, username, estilo_nombre, insignia_activa").in("id", otrosIds)
+    : { data: [] };
+  const pMap = new Map((amigosProfs || []).map(p => [p.id, p]));
+
+  const solCont = $("amSolicitudes");
+  const listCont = $("amLista");
+  const panelLobby = $("lPanelAmigos");
+  if (solCont) solCont.replaceChildren();
+  if (listCont) listCont.replaceChildren();
+  if (panelLobby) panelLobby.replaceChildren();
+
+  const aceptados = [];
+  (rels || []).forEach(r => {
+    const otroId = r.solicitante_id === perfil.id ? r.receptor_id : r.solicitante_id;
+    const pr = pMap.get(otroId) || { id: otroId, nombre: "Jugador", username: null };
+    if (r.estado === "pendiente" && r.receptor_id === perfil.id && solCont){
+      solCont.append(renderFilaUsuario(pr, "Aceptar", "btn", async () => {
+        await supabaseClient.from("amistades").update({ estado: "aceptada" }).eq("id", r.id);
+        cargarAmigosYInvitaciones();
+      }));
+    } else if (r.estado === "aceptada"){
+      aceptados.push(pr);
+    }
+  });
+
+  if (!aceptados.length){
+    if (listCont) listCont.innerHTML = '<span class="muted">Aún no tienes amigos agregados.</span>';
+    if (panelLobby) panelLobby.innerHTML = '<span class="muted">Aún no tienes amigos agregados.</span>';
+    return;
+  }
+
+  aceptados.forEach(pr => {
+    if (listCont) listCont.append(renderFilaUsuario(pr, null, null, null));
+    if (panelLobby && sala && sala.id){
+      panelLobby.append(renderFilaUsuario(pr, "Invitar", "btn sec", async () => {
+        const { error } = await supabaseClient.from("invitaciones_sala").insert({
+          sala_id: sala.id,
+          remitente_id: perfil.id,
+          destinatario_id: pr.id,
+          estado: "pendiente"
+        });
+        $("lMsg").textContent = error ? error.message : "Invitación enviada a " + (pr.nombre || pr.username) + ".";
+      }));
+    }
+  });
+}
+
+async function buscarUsuarioPorUsername(){
+  const q = ($("amBuscar")?.value || "").trim().replace(/^@/, "").toLowerCase();
+  if (!q){ $("amMsg").textContent = "Escribe un @username para buscar."; return; }
+  $("amMsg").textContent = "Buscando…";
+  const { data, error } = await supabaseClient
+    .from("profiles")
+    .select("id, nombre, username, estilo_nombre")
+    .ilike("username", `%${q}%`)
+    .neq("id", perfil.id)
+    .limit(6);
+
+  const cont = $("amResultados");
+  if (!cont) return;
+  cont.replaceChildren();
+  if (error || !data || !data.length){
+    $("amMsg").textContent = "No se encontraron usuarios con ese @username.";
+    return;
+  }
+  $("amMsg").textContent = "";
+  data.forEach(u => {
+    cont.append(renderFilaUsuario(u, "Agregar", "btn sec", async () => {
+      const { error: err } = await supabaseClient.from("amistades").insert({
+        solicitante_id: perfil.id,
+        receptor_id: u.id,
+        estado: "pendiente"
+      });
+      $("amMsg").textContent = err ? "Ya existe una solicitud o no se pudo enviar." : "Solicitud enviada a @" + u.username + ".";
+      cargarAmigosYInvitaciones();
+    }));
+  });
+}
+
+$("btnOnline").onclick = () => { $("mMsg").textContent = ""; cargarAmigosYInvitaciones(); mostrar("multi"); };
+$("amBtnBuscar").onclick = buscarUsuarioPorUsername;
+$("lInvitarAmigo").onclick = () => {
+  $("lPanelAmigos").hidden = !$("lPanelAmigos").hidden;
+  if (!$("lPanelAmigos").hidden) cargarAmigosYInvitaciones();
+};
 $("mRapido").onclick = () => conectarSala("emparejar_rapido", {});
 $("mCrear1").onclick = () => conectarSala("crear_sala", { p_modo: "1v1", p_publica: false });
 $("mCrear2").onclick = () => conectarSala("crear_sala", { p_modo: "2v2", p_publica: false });
@@ -1736,3 +1917,6 @@ if (supabaseClient){
 </script>
 </body>
 </html>
+```[cite: 1]
+
+Recuerda que para que funcionen la búsqueda de amigos, las solicitudes y las invitaciones a sala también debes haber ejecutado el SQL de `amistades` e `invitaciones_sala` en el SQL Editor de Supabase. Si al subirlo a GitHub y probarlo notas cualquier fallo, dime qué pasa y lo ajustamos.
