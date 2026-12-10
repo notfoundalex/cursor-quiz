@@ -205,6 +205,32 @@ dialog{max-height:90vh;overflow:auto}
 @media (min-width:1100px){main{max-width:1180px}}
 @media (min-width:1700px){main{max-width:1500px} body{padding:40px} .respuestas{gap:24px}}
 
+/* ---- Estilos de nombre (se ven en perfil, ranking y partida) ---- */
+.nm{display:inline-block;font-weight:700}
+.nm-oro{font-weight:800;background:linear-gradient(180deg,#fff3b0,#f5b301 55%,#b8860b);
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+.nm-neon{color:#fff;text-shadow:0 0 4px #fff,0 0 10px var(--accent),0 0 22px var(--accent),0 0 38px var(--accent)}
+.nm-degradado{font-weight:800;background:linear-gradient(90deg,#f472b6,#fbbf24,#5eead4,#60a5fa);
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+.nm-3d{color:#fff;font-weight:900;letter-spacing:.02em;
+  text-shadow:1px 1px 0 #8b5cf6,2px 2px 0 #7c3aed,3px 3px 0 #6d28d9,4px 4px 0 #5b21b6,5px 5px 8px rgba(0,0,0,.55)}
+.nm-fuego{color:#fff7d1;font-weight:800;animation:llama 1.2s ease-in-out infinite alternate}
+@keyframes llama{
+  from{text-shadow:0 0 2px #fff,0 -2px 6px #ffe066,0 -6px 12px #ff9a00,0 -10px 18px #ff5a00,0 -14px 26px #c0392b}
+  to{text-shadow:0 0 3px #fff,0 -3px 8px #ffe066,0 -8px 16px #ff9a00,0 -13px 24px #ff5a00,0 -18px 34px #c0392b}}
+@media (prefers-reduced-motion:reduce){.nm-fuego{animation:none}}
+
+/* ---- Pantalla de perfil ---- */
+.panel + .panel{margin-top:16px}
+.nombre-grande{font-size:clamp(1.4rem,3vw,2rem)}
+.estilos{display:flex;flex-wrap:wrap;gap:8px}
+.chip{background:var(--bg);border:2px solid var(--line);padding:8px 14px;font-size:1.1rem}
+.chip.sel{border-color:var(--accent)}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:12px}
+.stat{background:var(--bg);border:2px solid var(--line);border-radius:10px;padding:12px}
+.stat b{display:block;font-family:var(--mono);font-size:1.4rem;color:var(--accent)}
+.stat span{color:var(--muted);font-size:.85rem}
+
 /* Accesibilidad: sin animaciones si el sistema lo pide */
 @media (prefers-reduced-motion:reduce){
   .pantalla.activa,.alert-success,.alert-error{animation:none}
@@ -254,6 +280,7 @@ dialog{max-height:90vh;overflow:auto}
   <p class="contador">Personas que han jugado: <b id="jugadoresMenu">0</b></p>
   <div class="fila">
     <button class="btn sec" id="verRanking">Ver clasificación</button>
+    <button class="btn sec" id="btnPerfil">Mi perfil</button>
     <button class="btn sec" id="btnInsignias">Insignias</button>
     <button class="btn sec" id="btnFeedback">Cajón de mejoras</button>
   </div>
@@ -303,6 +330,43 @@ dialog{max-height:90vh;overflow:auto}
       <button class="btn sec" id="rMenu">Menú principal</button>
     </div>
   </div>
+</section>
+
+<!-- Mi perfil -->
+<section id="pantallaPerfil" class="pantalla">
+  <div class="panel">
+    <div class="perfil-fila">
+      <div class="avatar" id="fAvatar"></div>
+      <div class="perfil-datos"><strong class="nombre-grande" id="fNombre"></strong><span class="muted" id="fBio"></span></div>
+      <button class="btn sec" id="fInsignias">Insignias</button>
+    </div>
+    <div class="xp-bar" id="fBarra"><div></div></div>
+    <p class="muted" id="fXp"></p>
+  </div>
+
+  <div class="panel">
+    <h3>Editar perfil</h3>
+    <label for="fNombreIn">Nombre visible</label>
+    <input type="text" id="fNombreIn" maxlength="24" autocomplete="off">
+    <label for="fBioIn">Bio corta (máx. 160 caracteres)</label>
+    <textarea id="fBioIn" rows="2" maxlength="160"></textarea>
+    <label>Estilo del nombre</label>
+    <div class="estilos" id="fEstilos"></div>
+    <p>Vista previa: <strong class="nombre-grande" id="fVista"></strong></p>
+    <div class="fila"><button class="btn" id="fGuardar">Guardar cambios</button></div>
+    <p class="muted" id="fMsg" role="status"></p>
+  </div>
+
+  <div class="panel">
+    <h3>@username</h3>
+    <input type="text" id="fUserIn" maxlength="20" placeholder="tu_usuario" autocomplete="off">
+    <p class="muted" id="fUserAyuda"></p>
+    <div class="fila"><button class="btn" id="fUserGuardar">Guardar @username</button></div>
+    <p class="muted" id="fUserMsg" role="status"></p>
+  </div>
+
+  <div class="panel"><h3>Estadísticas</h3><div class="stats" id="fStats"></div></div>
+  <div class="panel"><h3>Últimas partidas</h3><div id="fHistorial" class="tabla-scroll"></div></div>
 </section>
 
 <!-- Solo clasificación (desde el menú) -->
@@ -552,6 +616,12 @@ const INSIGNIAS = [
 ];
 const insigniaPorId = id => INSIGNIAS.find(i => i.id === id) || null;
 
+/* Estilos de nombre disponibles (los mismos que acepta el servidor y las clases .nm-xxx del CSS) */
+const ESTILOS = [
+  { id: "normal", nombre: "Normal" }, { id: "oro", nombre: "Oro" }, { id: "neon", nombre: "Neón" },
+  { id: "degradado", nombre: "Degradado" }, { id: "3d", nombre: "3D" }, { id: "fuego", nombre: "Fuego" }
+];
+
 /* ============ 4. ESTADO DEL JUEGO ============ */
 let preguntas = [];   // las 30 preguntas ya preparadas (con opciones mezcladas)
 let juego = null;     // { nombre, modo, i, puntos, aciertos, bloqueado, temporizador }
@@ -644,9 +714,30 @@ function pintarBarraXP(barra, texto){
 function pintarPerfilMenu(){
   if (!perfil) return;
   const equipada = insigniaPorId(perfil.insignia_activa);
-  $("pNombre").textContent = (equipada ? equipada.emoji + " " : "") + (perfil.nombre || "Jugador");
+  pintarNombre($("pNombre"), perfil.nombre, perfil.estilo_nombre, equipada ? equipada.emoji : "");
   $("btnInsignias").textContent = "Insignias (" + (perfil.insignias || []).length + "/" + INSIGNIAS.length + ")";
-  const av = $("pAvatar"), inicial = primerNombre(perfil.nombre).charAt(0).toUpperCase();
+  pintarAvatar($("pAvatar"));
+  pintarBarraXP($("pBarra"), $("pXp"));
+}
+
+// Escribe un nombre con su estilo (y opcionalmente insignia y @username) dentro de "el"
+function pintarNombre(el, nombre, estilo, emoji, username){
+  el.replaceChildren();
+  if (emoji) el.append(emoji + " ");
+  const sp = document.createElement("span");
+  sp.className = "nm nm-" + (ESTILOS.some(e => e.id === estilo) ? estilo : "normal"); // lista cerrada
+  sp.textContent = nombre || "Jugador";
+  el.appendChild(sp);
+  if (username){
+    const u = document.createElement("small");
+    u.className = "muted"; u.textContent = "  @" + username;
+    el.appendChild(u);
+  }
+}
+
+// Foto de Google o, si no hay, la inicial del nombre
+function pintarAvatar(av){
+  const inicial = primerNombre(perfil.nombre).charAt(0).toUpperCase();
   av.replaceChildren();
   if (perfil.avatar_url){
     const img = document.createElement("img");
@@ -654,7 +745,6 @@ function pintarPerfilMenu(){
     img.onerror = () => { av.replaceChildren(); av.textContent = inicial; };
     av.appendChild(img);
   } else av.textContent = inicial;
-  pintarBarraXP($("pBarra"), $("pXp"));
 }
 
 // ---- Login / logout
@@ -674,7 +764,7 @@ async function cerrarSesion(){
 async function cargarPerfil(userId){
   for (let intento = 0; intento < 3; intento++){
     const { data, error } = await supabaseClient.from("profiles")
-      .select("id, nombre, avatar_url, xp, level, partidas, insignias, insignia_activa").eq("id", userId).maybeSingle();
+      .select("id, nombre, avatar_url, xp, level, partidas, insignias, insignia_activa, username, username_updated_at, bio, estilo_nombre, segundos_jugados, preguntas_respondidas, preguntas_acertadas, mejor_combo, racha_diaria, mejor_racha_diaria, ultimo_dia_jugado").eq("id", userId).maybeSingle();
     if (error) console.error("Supabase (perfil):", error.message);
     if (data) return data;
     await new Promise(r => setTimeout(r, 600));
@@ -746,10 +836,12 @@ async function pintarRanking(contenedor, yo, periodo = "todos"){
     const fila = document.createElement("tr");
     if (yo && !marcada && e.nombre === yo.n && e.puntos === yo.s){ fila.className = "yo"; marcada = true; }
     const ins = insigniaPorId(e.insignia);   // insignia equipada del jugador (si la tiene)
-    [k + 1, (ins ? ins.emoji + " " : "") + e.nombre + (e.username ? "  @" + e.username : ""), e.puntos].forEach((v, c) => {
+    [k + 1, null, e.puntos].forEach((v, c) => {
       const td = document.createElement("td");
-      td.textContent = v;
-      if (c === 1 && ins) td.title = ins.nombre + ": " + ins.motivo;
+      if (c === 1){
+        pintarNombre(td, e.nombre, e.estilo, ins ? ins.emoji : "", e.username);
+        if (ins) td.title = ins.nombre + ": " + ins.motivo;
+      } else td.textContent = v;
       fila.appendChild(td);
     });
     tabla.appendChild(fila);
@@ -814,6 +906,141 @@ function pintarInsignias(){
   });
   $("insResumen").textContent = mias.length + " de " + INSIGNIAS.length + " desbloqueadas";
   $("insQuitar").hidden = !perfil.insignia_activa;
+}
+
+/* ============ 5b. PANTALLA DE PERFIL ============ */
+let estiloElegido = "normal";
+const COOLDOWN_DIAS = 14;   // el servidor aplica el mismo límite; aquí solo se avisa al usuario
+
+const hoyMadrid = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Madrid" }); // AAAA-MM-DD
+function diaAnterior(fecha){ const d = new Date(fecha + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); }
+
+// La racha solo sigue viva si jugaste hoy o ayer
+function rachaActual(){
+  const u = perfil.ultimo_dia_jugado;
+  return (u === hoyMadrid() || u === diaAnterior(hoyMadrid())) ? perfil.racha_diaria : 0;
+}
+function formatoTiempo(seg){
+  const m = Math.floor(seg / 60);
+  return m >= 60 ? Math.floor(m / 60) + " h " + (m % 60) + " min" : m + " min";
+}
+function tarjetaStat(etiqueta, valor){
+  const d = document.createElement("div"); d.className = "stat";
+  const b = document.createElement("b"); b.textContent = valor;
+  const sp = document.createElement("span"); sp.textContent = etiqueta;
+  d.append(b, sp);
+  return d;
+}
+
+function pintarVistaPrevia(){
+  pintarNombre($("fVista"), $("fNombreIn").value.trim() || "Jugador", estiloElegido, "");
+}
+
+function pintarPantallaPerfil(){
+  const equipada = insigniaPorId(perfil.insignia_activa);
+  pintarAvatar($("fAvatar"));
+  pintarNombre($("fNombre"), perfil.nombre, perfil.estilo_nombre, equipada ? equipada.emoji : "", perfil.username);
+  $("fBio").textContent = perfil.bio || "Sin bio todavía";
+  pintarBarraXP($("fBarra"), $("fXp"));
+
+  // Formulario de edición
+  $("fNombreIn").value = perfil.nombre || "";
+  $("fBioIn").value = perfil.bio || "";
+  estiloElegido = perfil.estilo_nombre || "normal";
+  $("fEstilos").replaceChildren(...ESTILOS.map(e => {
+    const b = document.createElement("button");
+    b.className = "chip" + (e.id === estiloElegido ? " sel" : "");
+    const sp = document.createElement("span"); sp.className = "nm nm-" + e.id; sp.textContent = e.nombre;
+    b.appendChild(sp);
+    b.onclick = () => {
+      estiloElegido = e.id;
+      document.querySelectorAll("#fEstilos .chip").forEach(c => c.classList.remove("sel"));
+      b.classList.add("sel");
+      pintarVistaPrevia();
+    };
+    return b;
+  }));
+  pintarVistaPrevia();
+  $("fMsg").textContent = "";
+
+  // @username con cooldown
+  $("fUserIn").value = perfil.username || "";
+  $("fUserMsg").textContent = "";
+  let bloqueado = false;
+  if (perfil.username && perfil.username_updated_at){
+    const libre = new Date(new Date(perfil.username_updated_at).getTime() + COOLDOWN_DIAS * 86400000);
+    if (libre > new Date()){
+      bloqueado = true;
+      $("fUserAyuda").textContent = "Podrás cambiarlo de nuevo el " + libre.toLocaleDateString("es-ES") + ".";
+    }
+  }
+  if (!bloqueado) $("fUserAyuda").textContent = perfil.username
+    ? "Puedes cambiarlo ahora; después tendrás que esperar " + COOLDOWN_DIAS + " días."
+    : "Elige tu @username (3-20 caracteres: letras minúsculas, números o _). Después solo podrás cambiarlo cada " + COOLDOWN_DIAS + " días.";
+  $("fUserIn").disabled = $("fUserGuardar").disabled = bloqueado;
+
+  // Estadísticas
+  const resp = perfil.preguntas_respondidas, ok = perfil.preguntas_acertadas;
+  $("fStats").replaceChildren(
+    tarjetaStat("Racha diaria 🔥", rachaActual() + (rachaActual() === 1 ? " día" : " días")),
+    tarjetaStat("Mejor racha diaria", perfil.mejor_racha_diaria + " días"),
+    tarjetaStat("Tiempo jugado", formatoTiempo(perfil.segundos_jugados)),
+    tarjetaStat("Partidas", perfil.partidas),
+    tarjetaStat("Preguntas respondidas", resp),
+    tarjetaStat("Aciertos", ok),
+    tarjetaStat("Precisión", resp > 0 ? Math.round(ok / resp * 100) + " %" : "–"),
+    tarjetaStat("Mejor combo", perfil.mejor_combo + " seguidas")
+  );
+}
+
+async function cargarHistorial(){
+  const c = $("fHistorial");
+  c.textContent = "Cargando…";
+  const { data, error } = await supabaseClient.rpc("obtener_historial", { p_limite: 10 });
+  if (error){ console.error("Supabase (historial):", error.message); c.textContent = "No se pudo cargar el historial."; return; }
+  if (!data.length){ c.textContent = "Todavía no has jugado ninguna partida."; return; }
+  const t = document.createElement("table");
+  t.innerHTML = "<tr><th>Fecha</th><th>Modo</th><th>Aciertos</th><th>Puntos</th></tr>";
+  data.forEach(g => {
+    const f = document.createElement("tr");
+    const fecha = new Date(g.jugada_en).toLocaleString("es-ES", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+    const modo = g.modo === "timer" ? "Temporizador" : g.modo === "normal" ? "Normal" : "–";
+    [fecha, modo, g.aciertos === null ? "–" : g.aciertos + "/" + g.total, g.puntos].forEach(v => {
+      const td = document.createElement("td"); td.textContent = v; f.appendChild(td);
+    });
+    t.appendChild(f);
+  });
+  c.replaceChildren(t);
+}
+
+async function abrirPerfil(){
+  const fresco = await cargarPerfil(perfil.id);   // datos siempre al día
+  if (fresco) perfil = fresco;
+  pintarPantallaPerfil();
+  mostrar("pantallaPerfil");
+  cargarHistorial();
+}
+
+async function guardarPerfil(){
+  const nombre = $("fNombreIn").value.trim();
+  if (!nombre){ $("fMsg").textContent = "El nombre no puede estar vacío."; return; }
+  $("fGuardar").disabled = true;
+  const { error } = await supabaseClient.rpc("actualizar_perfil",
+    { p_nombre: nombre, p_bio: $("fBioIn").value, p_estilo: estiloElegido });
+  $("fGuardar").disabled = false;
+  if (error){ $("fMsg").textContent = error.message; return; }
+  perfil.nombre = nombre; perfil.bio = $("fBioIn").value.trim() || null; perfil.estilo_nombre = estiloElegido;
+  pintarPerfilMenu(); pintarPantallaPerfil();
+  $("fMsg").textContent = "¡Perfil guardado!";
+}
+
+async function guardarUsername(){
+  $("fUserGuardar").disabled = true;
+  const { data, error } = await supabaseClient.rpc("cambiar_username", { p_username: $("fUserIn").value });
+  if (error){ $("fUserGuardar").disabled = false; $("fUserMsg").textContent = error.message; return; }
+  if (data !== perfil.username){ perfil.username = data; perfil.username_updated_at = new Date().toISOString(); }
+  pintarPantallaPerfil();
+  $("fUserMsg").textContent = "¡@username guardado!";
 }
 
 /* ============ 6. FLUJO DEL JUEGO ============ */
@@ -1030,7 +1257,7 @@ function siguiente(){
 // Fin de la partida: enseña el resultado, guarda la puntuación online y carga la clasificación
 async function terminar(){
   const nivelAntes = nivelDesdeXp(perfil.xp);
-  $("rNombre").textContent = juego.nombre;
+  pintarNombre($("rNombre"), perfil.nombre, perfil.estilo_nombre, "");
   $("rPuntos").textContent = juego.puntos;
   $("rDetalle").textContent = "Aciertos: " + juego.aciertos + " de " + preguntas.length;
   $("rXp").textContent = "";
@@ -1044,6 +1271,8 @@ async function terminar(){
     juego.puntos, juego.aciertos, juego.detalle, juego.modo,
     Math.min(7200, Math.round((Date.now() - juego.inicio) / 1000)), juego.comboMax);
   if (res.ok){
+    const fresco = await cargarPerfil(perfil.id);   // estadísticas, racha e insignias al día
+    if (fresco) perfil = fresco;
     $("rDetalle").textContent += " · +" + juego.puntos + " XP";
     pintarBarraXP($("rBarra"), $("rXp"));
     pintarPerfilMenu();
@@ -1087,6 +1316,13 @@ $("btnInicio").onclick = () => {
 };
 $("salirSi").onclick = irAlMenu;
 $("salirNo").onclick = () => $("modalSalir").close();
+
+// Perfil
+$("btnPerfil").onclick = abrirPerfil;
+$("fNombreIn").oninput = pintarVistaPrevia;
+$("fGuardar").onclick = guardarPerfil;
+$("fUserGuardar").onclick = guardarUsername;
+$("fInsignias").onclick = () => $("btnInsignias").click();
 
 // Insignias
 $("btnInsignias").onclick = () => { $("insMsg").textContent = ""; pintarInsignias(); $("modalIns").showModal(); };
