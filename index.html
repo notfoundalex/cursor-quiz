@@ -11,7 +11,7 @@
   --bg:#10131c; --panel:#1a1f2e; --line:#2c3550; --text:#e8ecf6; --muted:#8d98b5;
   --accent:#6ee7ff;
   --rookie:#5eead4; --normie:#fbbf24; --nerd:#f472b6;
-  --r1:#e5484d; --r2:#3b82f6; --r3:#d99a1c; --r4:#30a46c; /* colores de las 4 respuestas */
+  --r1:#c93338; --r2:#2563eb; --r3:#a86a00; --r4:#1f8a57; /* colores de las 4 respuestas */
   --mono:"JetBrains Mono","SF Mono",Consolas,Menlo,monospace;
   --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 }
@@ -191,6 +191,20 @@ dialog{max-height:90vh;overflow:auto}
 .ins.bloq .emo{filter:grayscale(1)}
 .ins.activa{border-color:var(--accent)}
 
+/* Pantalla grande / TV: respuestas enormes, mucho contraste y espacio */
+.resp{font-size:clamp(1.15rem,2.2vw,2rem);min-height:clamp(84px,14vh,150px);padding:20px 18px;
+  font-weight:700;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.5)}
+.respuestas{gap:16px}
+.pregunta{font-size:clamp(1.4rem,3.4vw,2.6rem)}
+.cabecera{font-size:clamp(.9rem,1.5vw,1.3rem)}
+.revision{flex:1 1 100%;background:var(--bg);border:2px solid var(--line);border-radius:10px;
+  padding:16px;font-size:clamp(1rem,1.8vw,1.5rem);line-height:1.5}
+.revision p{margin:8px 0 0}
+.feedback .btn{font-size:clamp(1.1rem,2vw,1.6rem);padding:14px 28px}
+.tabla-scroll{max-height:60vh;overflow:auto}
+@media (min-width:1100px){main{max-width:1180px}}
+@media (min-width:1700px){main{max-width:1500px} body{padding:40px} .respuestas{gap:24px}}
+
 /* Accesibilidad: sin animaciones si el sistema lo pide */
 @media (prefers-reduced-motion:reduce){
   .pantalla.activa,.alert-success,.alert-error{animation:none}
@@ -282,7 +296,7 @@ dialog{max-height:90vh;overflow:auto}
     <p class="muted" id="rXp"></p>
     <p id="rInsignias"></p>
     <h3 style="margin-top:28px">Clasificación</h3>
-    <div id="rTabla"></div>
+    <div id="rTabla" class="tabla-scroll"></div>
     <p class="contador">Personas que han jugado: <b id="jugadoresRes">0</b></p>
     <div class="fila">
       <button class="btn" id="rOtra">Jugar otra vez</button>
@@ -295,7 +309,13 @@ dialog{max-height:90vh;overflow:auto}
 <section id="ranking" class="pantalla">
   <div class="panel">
     <h2>Clasificación</h2>
-    <div id="kTabla"></div>
+    <label for="kFiltro" style="margin-top:12px">Mostrar</label>
+    <select id="kFiltro">
+      <option value="todos">Todos los jugadores (histórico)</option>
+      <option value="mes">Último mes</option>
+      <option value="semana">Última semana</option>
+    </select>
+    <div id="kTabla" class="tabla-scroll"></div>
     <p class="contador">Personas que han jugado: <b id="jugadoresRank">0</b></p>
     <div class="fila"><button class="btn sec" id="kVolver">Volver al menú</button></div>
   </div>
@@ -425,6 +445,66 @@ const BANCO = [
   ]
 ];
 
+/* ============ 3a. EXPLICACIONES ============
+   Mismo orden que BANCO: EXPLICACIONES[nivel][posición]. Se muestran al revisar cada respuesta.
+   Si añades una pregunta al final de BANCO, añade su explicación al final de aquí. */
+const EXPLICACIONES = [
+  [ // Rookie
+    "Cursor es un fork de VS Code: por eso se parece tanto y reutiliza su ecosistema.",
+    "Ctrl/Cmd + L abre el panel de chat con la IA.",
+    "Ctrl/Cmd + K edita en línea el código seleccionado a partir de una instrucción.",
+    "Cursor Tab sugiere el siguiente código y se acepta pulsando Tab.",
+    "La paleta de comandos (Ctrl/Cmd + Shift + P) da acceso a todas las acciones del editor.",
+    "Cursor lo desarrolla Anysphere, no Microsoft.",
+    "Con @ añades archivos, carpetas, documentación y más como contexto del chat.",
+    "El Agent puede editar varios archivos y proponer comandos de terminal.",
+    "Al ser un fork de VS Code, en general admite sus extensiones.",
+    "Las reglas del proyecto viven en .cursor/rules y guían a la IA.",
+    "Cursor Tab es el autocompletado con IA: predice lo siguiente que vas a escribir.",
+    "Ctrl/Cmd + P abre cualquier archivo escribiendo parte de su nombre.",
+    "Ctrl/Cmd + S guarda el archivo actual.",
+    "Ctrl + ` muestra u oculta la terminal integrada, igual que en VS Code.",
+    "IDE significa Integrated Development Environment: editor, terminal y herramientas en un solo sitio.",
+    "Apply lleva al archivo el código que sugiere el chat."
+  ],
+  [ // Normie
+    "@Docs añade la documentación de una librería para que la IA responda apoyándose en ella.",
+    "@Codebase busca en todo el proyecto lo que sea relevante para tu pregunta.",
+    "Ask solo responde y no modifica archivos, ideal para resolver dudas.",
+    "Los checkpoints permiten volver a un estado anterior si un cambio sale mal.",
+    "Los archivos de .cursorignore no se indexan ni se usan como contexto.",
+    "En la terminal, Ctrl/Cmd + K convierte una descripción en un comando.",
+    "Auto Attached se adjunta sola al trabajar con archivos que coinciden con sus patrones.",
+    "Auto deja que Cursor elija el modelo más adecuado por ti.",
+    "Con Privacy Mode tu código no se almacena ni se usa para entrenar modelos.",
+    "Ctrl/Cmd + I abre el panel del Agent.",
+    "@Web permite que el chat consulte información actual de internet.",
+    "Con código seleccionado, Ctrl/Cmd + L lo añade como contexto al chat.",
+    "Una regla es una instrucción persistente que la IA tiene presente en tu proyecto.",
+    "Cuanto más clara es la tarea y más contexto das con @, mejor responde la IA.",
+    "El diff muestra qué cambia exactamente para que aceptes o rechaces con criterio.",
+    "Era el archivo de reglas original; hoy se usa la carpeta .cursor/rules."
+  ],
+  [ // Nerd
+    "MCP (Model Context Protocol) conecta la IA con herramientas y datos externos.",
+    "Los Background Agents trabajan en remoto mientras tú haces otra cosa.",
+    "Los embeddings permiten buscar por significado y no solo por texto exacto.",
+    "Las reglas modernas usan la extensión .mdc dentro de .cursor/rules.",
+    "Bugbot revisa pull requests y señala posibles bugs.",
+    "Ctrl/Cmd + Shift + J abre los ajustes propios de Cursor.",
+    "@Past Chats trae al contexto una conversación anterior.",
+    "cursor-agent lanza el agente desde la terminal.",
+    "Las User Rules son globales: valen para todos tus proyectos.",
+    "Max Mode amplía la ventana de contexto en los modelos compatibles.",
+    "Los servidores MCP locales se comunican por stdio, la entrada y salida estándar.",
+    "Las reglas Always se incluyen en todas las conversaciones.",
+    "Agent Requested deja que la IA decida aplicarla según su descripción.",
+    "La configuración MCP del proyecto está en .cursor/mcp.json.",
+    "cursor . abre la carpeta actual en Cursor desde la terminal.",
+    "Un .mdc tiene metadatos (frontmatter) arriba y el contenido en Markdown debajo."
+  ]
+];
+
 /* ============ 3b. MENSAJES DE FEEDBACK ============
    Puedes añadir, quitar o cambiar frases libremente: se elige una al azar. */
 const FRASES_ACIERTO = [
@@ -473,9 +553,6 @@ const INSIGNIAS = [
 const insigniaPorId = id => INSIGNIAS.find(i => i.id === id) || null;
 
 /* ============ 4. ESTADO DEL JUEGO ============ */
-// Milisegundos que se ve el resultado antes de pasar sola a la siguiente (modo temporizador)
-const PAUSA_AUTO = 1500;
-
 let preguntas = [];   // las 30 preguntas ya preparadas (con opciones mezcladas)
 let juego = null;     // { nombre, modo, i, puntos, aciertos, bloqueado, temporizador }
 
@@ -516,7 +593,7 @@ function elegirDeNivel(bloque, nivel){
     const pr = progreso[id];
     // 0 = nunca vista, 1 = vista pero nunca acertada, 2+ = acertada (cuantas más veces, menos prioridad)
     const prioridad = !pr ? 0 : (pr.aciertos === 0 ? 1 : 1 + pr.aciertos);
-    return { id, q, nivel, prioridad, azar: Math.random() };
+    return { id, q, nivel, idx, prioridad, azar: Math.random() };
   });
   candidatas.sort((a, b) => a.prioridad - b.prioridad || a.azar - b.azar); // empates al azar
   return mezclar(candidatas.slice(0, POR_NIVEL));                           // y se mezcla el orden
@@ -528,13 +605,13 @@ function prepararPreguntas(modo){
   BANCO.forEach((bloque, nivel) => {
     // Modo estudio: todo el banco, en orden. Resto de modos: selección variada
     const elegidas = modo === "estudio"
-      ? bloque.map((q, idx) => ({ id: PREFIJOS[nivel] + "-" + idx, q, nivel }))
+      ? bloque.map((q, idx) => ({ id: PREFIJOS[nivel] + "-" + idx, q, nivel, idx }))
       : elegirDeNivel(bloque, nivel);
-    elegidas.forEach(({ id, q, nivel }) => {
+    elegidas.forEach(({ id, q, nivel, idx }) => {
       const [enunciado, ...opts] = q;
       // La primera opción es la correcta: la marcamos antes de mezclar
       const opciones = mezclar(opts.map((t, k) => ({ t, ok: k === 0 })));
-      preguntas.push({ id, nivel, enunciado, opciones });
+      preguntas.push({ id, nivel, enunciado, opciones, explicacion: (EXPLICACIONES[nivel] || [])[idx] || "" });
     });
   });
 }
@@ -638,10 +715,11 @@ async function cargarProgreso(){
 }
 
 // Guarda la partida en el servidor, que calcula XP y nivel. Devuelve { ok, error }
-async function registrarPartida(puntos, aciertos, detalle, modo){
+async function registrarPartida(puntos, aciertos, detalle, modo, segundos, combo){
   if (!supabaseClient) return { ok: false, error: "Sin conexión con el servidor." };
   const { data, error } = await supabaseClient.rpc("registrar_partida",
-    { p_puntos: puntos, p_aciertos: aciertos, p_detalle: detalle, p_modo: modo });
+    { p_puntos: puntos, p_aciertos: aciertos, p_detalle: detalle, p_modo: modo,
+      p_segundos: segundos, p_combo: combo });
   if (error){ console.error("Supabase (partida):", error.message); return { ok: false, error: error.message }; }
   const fila = Array.isArray(data) ? data[0] : data;
   perfil.xp = fila.nuevo_xp; perfil.level = fila.nuevo_nivel; perfil.partidas = fila.total_partidas;
@@ -651,10 +729,10 @@ async function registrarPartida(puntos, aciertos, detalle, modo){
 }
 
 // Top 10 (nombre de pila + mejor puntuación). "yo" ({n, s}) resalta tu fila si coincide.
-async function pintarRanking(contenedor, yo){
+async function pintarRanking(contenedor, yo, periodo = "todos"){
   contenedor.textContent = "Cargando clasificación…";
   const { data, error } = supabaseClient
-    ? await supabaseClient.rpc("obtener_top", { p_limite: 10 })
+    ? await supabaseClient.rpc("obtener_top", { p_limite: 500, p_periodo: periodo })
     : { data: null, error: { message: "sin conexión" } };
   if (error || !data || data.length === 0){
     if (error) console.error("Supabase (ranking):", error.message);
@@ -668,7 +746,7 @@ async function pintarRanking(contenedor, yo){
     const fila = document.createElement("tr");
     if (yo && !marcada && e.nombre === yo.n && e.puntos === yo.s){ fila.className = "yo"; marcada = true; }
     const ins = insigniaPorId(e.insignia);   // insignia equipada del jugador (si la tiene)
-    [k + 1, (ins ? ins.emoji + " " : "") + e.nombre, e.puntos].forEach((v, c) => {
+    [k + 1, (ins ? ins.emoji + " " : "") + e.nombre + (e.username ? "  @" + e.username : ""), e.puntos].forEach((v, c) => {
       const td = document.createElement("td");
       td.textContent = v;
       if (c === 1 && ins) td.title = ins.nombre + ": " + ins.motivo;
@@ -779,7 +857,8 @@ async function empezar(modo){
   if (modo === "estudio") progreso = {}; else await cargarProgreso();
   prepararPreguntas(modo);
   juego = { nombre: perfil.nombre, modo, i: 0, puntos: 0, aciertos: 0, bloqueado: false,
-            temporizador: null, detalle: [], cancelada: false };
+            temporizador: null, detalle: [], cancelada: false,
+            inicio: Date.now(), combo: 0, comboMax: 0 };
   mostrarTransicion(0, null); // el primer nivel también tiene pantalla de título
 }
 
@@ -831,6 +910,12 @@ function mostrarPregunta(){
     const sig = boton(ultima ? "Terminar estudio" : "Siguiente", "btn", () => {
       if (ultima) mostrar("menu"); else siguiente();
     });
+    if (p.explicacion){
+      const rev = document.createElement("div");
+      rev.className = "revision";
+      rev.textContent = "💡 " + p.explicacion;
+      $("jFeedback").append(rev);
+    }
     $("jFeedback").append(prev, sig);
   } else if (juego.modo === "timer"){
     $("jBarra").style.display = "block";
@@ -878,6 +963,7 @@ function responder(k){
   const p = preguntas[juego.i];
   const acierto = k >= 0 && p.opciones[k].ok;
   juego.detalle.push({ id: p.id, ok: acierto }); // para guardar tu progreso por pregunta
+  if (acierto){ juego.combo++; juego.comboMax = Math.max(juego.comboMax, juego.combo); } else juego.combo = 0;
   let ganados = 0;
 
   if (acierto){
@@ -913,19 +999,22 @@ function responder(k){
   }
   $("jPuntos").textContent = juego.puntos + " pts";
 
-  const msg = document.createElement("strong");
-  msg.textContent = acierto ? "¡Correcto! +" + ganados : (k === -1 ? "Se acabó el tiempo" : "Incorrecto");
+  // Pausa de revisión: no se avanza hasta pulsar "Siguiente pregunta"
   const ultima = juego.i === preguntas.length - 1;
-  $("jFeedback").replaceChildren(msg, boton(ultima ? "Ver resultado" : "Siguiente", "btn", siguiente));
-
-  // Modo temporizador: pasa sola a la siguiente tras una breve pausa.
-  // Comprobamos que seguimos en la misma partida y pregunta por si pulsaste "Siguiente" antes.
-  if (juego.modo === "timer"){
-    const partida = juego, numero = juego.i;
-    setTimeout(() => {
-      if (juego === partida && juego.i === numero && !juego.cancelada) siguiente();
-    }, PAUSA_AUTO);
+  const rev = document.createElement("div");
+  rev.className = "revision";
+  const titulo = document.createElement("strong");
+  titulo.textContent = acierto ? "¡Correcto! +" + ganados : (k === -1 ? "Se acabó el tiempo" : "Incorrecto");
+  const cor = document.createElement("p");
+  cor.textContent = "Respuesta correcta: " + textoCorrecta;
+  rev.append(titulo, cor);
+  if (p.explicacion){
+    const ex = document.createElement("p");
+    ex.textContent = "💡 " + p.explicacion;
+    rev.appendChild(ex);
   }
+  $("jFeedback").replaceChildren(rev, boton(ultima ? "Ver resultado" : "Siguiente pregunta", "btn", siguiente));
+
 }
 
 // Avanza a la siguiente pregunta; si cambia el nivel, muestra la transición
@@ -951,7 +1040,9 @@ async function terminar(){
   mostrar("resultado");
 
   // El servidor valida la partida y calcula XP y nivel
-  const res = await registrarPartida(juego.puntos, juego.aciertos, juego.detalle, juego.modo);
+  const res = await registrarPartida(
+    juego.puntos, juego.aciertos, juego.detalle, juego.modo,
+    Math.min(7200, Math.round((Date.now() - juego.inicio) / 1000)), juego.comboMax);
   if (res.ok){
     $("rDetalle").textContent += " · +" + juego.puntos + " XP";
     pintarBarraXP($("rBarra"), $("rXp"));
@@ -967,13 +1058,14 @@ async function terminar(){
   } else {
     $("rDetalle").textContent += " · No se pudo guardar la partida: " + res.error;
   }
-  await pintarRanking($("rTabla"), { n: primerNombre(juego.nombre), s: juego.puntos });
+  await pintarRanking($("rTabla"), { n: juego.nombre, s: juego.puntos });
   actualizarContadores();
 }
 
 /* ============ 7. EVENTOS ============ */
 document.querySelectorAll(".modo").forEach(b => b.onclick = () => empezar(b.dataset.modo));
-$("verRanking").onclick = () => { pintarRanking($("kTabla")); actualizarContadores(); mostrar("ranking"); };
+$("kFiltro").onchange = () => pintarRanking($("kTabla"), null, $("kFiltro").value);
+$("verRanking").onclick = () => { $("kFiltro").value = "todos"; pintarRanking($("kTabla")); actualizarContadores(); mostrar("ranking"); };
 $("kVolver").onclick = () => mostrar("menu");
 $("rMenu").onclick = () => mostrar("menu");
 $("rOtra").onclick = () => empezar(juego.modo);
