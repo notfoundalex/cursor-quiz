@@ -231,6 +231,16 @@ dialog{max-height:90vh;overflow:auto}
 .stat b{display:block;font-family:var(--mono);font-size:1.4rem;color:var(--accent)}
 .stat span{color:var(--muted);font-size:.85rem}
 
+/* ---- Multijugador online ---- */
+.codigo{font-family:var(--mono);letter-spacing:.25em;color:var(--accent)}
+.marcador{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+.equipo{background:var(--bg);border:2px solid var(--line);border-radius:10px;padding:12px}
+.equipo.a{border-color:#3b82f6}
+.equipo.b{border-color:#f472b6}
+.equipo h4{margin:0 0 8px;font-family:var(--mono)}
+.jug{display:flex;justify-content:space-between;gap:8px;padding:4px 0;font-size:clamp(1rem,1.6vw,1.3rem)}
+.revision:empty{display:none}
+
 /* Accesibilidad: sin animaciones si el sistema lo pide */
 @media (prefers-reduced-motion:reduce){
   .pantalla.activa,.alert-success,.alert-error{animation:none}
@@ -280,6 +290,7 @@ dialog{max-height:90vh;overflow:auto}
   <p class="contador">Personas que han jugado: <b id="jugadoresMenu">0</b></p>
   <div class="fila">
     <button class="btn sec" id="verRanking">Ver clasificación</button>
+    <button class="btn" id="btnOnline">Multijugador online</button>
     <button class="btn sec" id="btnPerfil">Mi perfil</button>
     <button class="btn sec" id="btnInsignias">Insignias</button>
     <button class="btn sec" id="btnFeedback">Cajón de mejoras</button>
@@ -329,6 +340,63 @@ dialog{max-height:90vh;overflow:auto}
       <button class="btn" id="rOtra">Jugar otra vez</button>
       <button class="btn sec" id="rMenu">Menú principal</button>
     </div>
+  </div>
+</section>
+
+<!-- Multijugador: menú -->
+<section id="multi" class="pantalla">
+  <div class="panel">
+    <h2>Multijugador online</h2>
+    <p class="muted">Elige cómo quieres jugar:</p>
+    <div class="modos">
+      <button class="modo" id="mRapido"><strong>1 vs 1 · Emparejamiento rápido</strong><span>Te une con otro jugador que esté buscando partida.</span></button>
+      <button class="modo" id="mCrear1"><strong>1 vs 1 · Crear sala</strong><span>Comparte el código con un amigo.</span></button>
+      <button class="modo" id="mCrear2"><strong>2 vs 2 · Crear sala</strong><span>Cuatro jugadores en dos equipos (A y B).</span></button>
+    </div>
+    <label for="mCodigo">¿Tienes un código?</label>
+    <input type="text" id="mCodigo" maxlength="5" placeholder="ABCDE" autocomplete="off" style="text-transform:uppercase">
+    <div class="fila"><button class="btn" id="mUnirse">Unirse a la sala</button></div>
+    <p class="error" id="mMsg"></p>
+  </div>
+</section>
+
+<!-- Multijugador: sala de espera -->
+<section id="lobby" class="pantalla">
+  <div class="panel">
+    <p class="muted" id="lModo"></p>
+    <h2>Código: <span class="codigo" id="lCodigo"></span></h2>
+    <div class="fila" style="margin-top:8px"><button class="btn sec" id="lCopiar">Copiar código</button></div>
+    <div class="marcador" id="lEquipos"></div>
+    <p class="muted" id="lEstado"></p>
+    <div class="fila">
+      <button class="btn" id="lListo">¡Estoy listo!</button>
+      <button class="btn" id="lEmpezar" hidden>Empezar partida</button>
+      <button class="btn sec" id="lSalir">Salir de la sala</button>
+    </div>
+    <p class="error" id="lMsg"></p>
+  </div>
+</section>
+
+<!-- Multijugador: partida -->
+<section id="partidaOnline" class="pantalla">
+  <div class="panel">
+    <div class="cabecera"><span id="oNivel"></span><span id="oProgreso"></span></div>
+    <div class="timer-bar"><div class="timer-progress" id="oBarraRel"></div></div>
+    <div class="marcador" id="oMarcador"></div>
+    <h2 class="pregunta" id="oPregunta"></h2>
+    <div class="respuestas" id="oRespuestas"></div>
+    <div class="revision" id="oRevision" style="margin-top:16px"></div>
+  </div>
+</section>
+
+<!-- Multijugador: resultado -->
+<section id="finOnline" class="pantalla">
+  <div class="panel">
+    <h2 id="xTitulo"></h2>
+    <div class="marcador" id="xEquipos"></div>
+    <p id="xResumen"></p>
+    <p class="muted" id="xMsg"></p>
+    <div class="fila"><button class="btn" id="xVolver">Volver</button></div>
   </div>
 </section>
 
@@ -757,6 +825,7 @@ function iniciarSesionGoogle(){
   });
 }
 async function cerrarSesion(){
+  await abandonarSala();
   if (supabaseClient) await supabaseClient.auth.signOut();
 }
 
@@ -764,7 +833,7 @@ async function cerrarSesion(){
 async function cargarPerfil(userId){
   for (let intento = 0; intento < 3; intento++){
     const { data, error } = await supabaseClient.from("profiles")
-      .select("id, nombre, avatar_url, xp, level, partidas, insignias, insignia_activa, username, username_updated_at, bio, estilo_nombre, segundos_jugados, preguntas_respondidas, preguntas_acertadas, mejor_combo, racha_diaria, mejor_racha_diaria, ultimo_dia_jugado").eq("id", userId).maybeSingle();
+      .select("id, nombre, avatar_url, xp, level, partidas, partidas_online, victorias_online, insignias, insignia_activa, username, username_updated_at, bio, estilo_nombre, segundos_jugados, preguntas_respondidas, preguntas_acertadas, mejor_combo, racha_diaria, mejor_racha_diaria, ultimo_dia_jugado").eq("id", userId).maybeSingle();
     if (error) console.error("Supabase (perfil):", error.message);
     if (data) return data;
     await new Promise(r => setTimeout(r, 600));
@@ -986,6 +1055,8 @@ function pintarPantallaPerfil(){
     tarjetaStat("Mejor racha diaria", perfil.mejor_racha_diaria + " días"),
     tarjetaStat("Tiempo jugado", formatoTiempo(perfil.segundos_jugados)),
     tarjetaStat("Partidas", perfil.partidas),
+    tarjetaStat("Partidas online", perfil.partidas_online),
+    tarjetaStat("Victorias online 🏆", perfil.victorias_online),
     tarjetaStat("Preguntas respondidas", resp),
     tarjetaStat("Aciertos", ok),
     tarjetaStat("Precisión", resp > 0 ? Math.round(ok / resp * 100) + " %" : "–"),
@@ -1291,6 +1362,299 @@ async function terminar(){
   actualizarContadores();
 }
 
+/* ============ 8. MULTIJUGADOR ONLINE ============
+   - El estado de la sala (jugadores, "listo", empezar) va por la base de datos + Postgres Changes.
+   - La partida en directo (preguntas, respuestas, revisión) va por Broadcast.
+   - El ANFITRIÓN (host) manda el ritmo: envía la pregunta, la revisión y el "siguiente".
+   - Cada jugador calcula sus puntos y los comparte; al final el servidor valida y guarda. */
+let sala = null, miembros = [], on = null;
+let canalDB = null, canalJuego = null, sondeoLobby = null;
+
+const capacidad = () => sala.modo === "1v1" ? 2 : 4;
+const soyHost = () => sala && sala.host_id === perfil.id;
+const enviar = payload => canalJuego && canalJuego.send({ type: "broadcast", event: "msg", payload });
+
+// Para temporizadores y canales (no toca el servidor)
+function limpiarSala(){
+  clearInterval(sondeoLobby);
+  if (on) clearInterval(on.temporizador);
+  if (canalDB) supabaseClient.removeChannel(canalDB);
+  if (canalJuego) supabaseClient.removeChannel(canalJuego);
+  canalDB = canalJuego = null;
+  sala = null; miembros = []; on = null;
+}
+// Sale de la sala también en el servidor
+async function abandonarSala(){
+  if (!sala || !supabaseClient) return;
+  const id = sala.id;
+  limpiarSala();
+  await supabaseClient.rpc("salir_sala", { p_sala: id });
+}
+
+async function entrarEnSala(id){
+  limpiarSala();
+  sala = { id };
+  canalDB = supabaseClient.channel("db-" + id)
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "sala_jugadores", filter: "sala_id=eq." + id }, refrescarSala)
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "sala_jugadores", filter: "sala_id=eq." + id }, refrescarSala)
+    .on("postgres_changes", { event: "DELETE", schema: "public", table: "sala_jugadores" },
+        pl => { if (pl.old && pl.old.sala_id === id) refrescarSala(); })
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "salas", filter: "id=eq." + id }, refrescarSala)
+    .subscribe();
+  canalJuego = supabaseClient.channel("juego-" + id, { config: { broadcast: { self: true } } })
+    .on("broadcast", { event: "msg" }, ({ payload }) => manejarMensaje(payload))
+    .subscribe();
+  // Red de seguridad por si se pierde algún aviso en tiempo real (solo mientras se espera en el lobby)
+  sondeoLobby = setInterval(() => { if (!on) refrescarSala(); }, 4000);
+  await refrescarSala();
+}
+
+function salirLocalSala(texto){
+  limpiarSala();
+  $("mMsg").textContent = texto || "";
+  mostrar("multi");
+}
+
+// Lee la sala y sus jugadores (solo se puede si eres miembro: lo exige la RLS)
+async function refrescarSala(){
+  if (!sala) return;
+  const id = sala.id;
+  const [rs, rm] = await Promise.all([
+    supabaseClient.from("salas").select("*").eq("id", id).maybeSingle(),
+    supabaseClient.from("sala_jugadores").select("*").eq("sala_id", id).order("unido_at")
+  ]);
+  if (!sala || sala.id !== id) return;
+  const s = rs.data, m = rm.data || [];
+  if (!s || !m.some(x => x.user_id === perfil.id)){ salirLocalSala("La sala se ha cerrado."); return; }
+  sala = s; miembros = m;
+  if (s.estado === "jugando" && !on) empezarPartidaOnline();
+  else if (!on) pintarLobby();
+}
+
+function pintarEquipos(el, tipo){
+  const cap = sala.modo === "1v1" ? 1 : 2;
+  el.replaceChildren(...["A", "B"].map(eq => {
+    const caja = document.createElement("div");
+    caja.className = "equipo " + eq.toLowerCase();
+    const mm = miembros.filter(m => m.equipo === eq);
+    const h = document.createElement("h4");
+    const total = mm.reduce((t, m) => t + ((on && on.marcador[m.user_id]) || 0), 0);
+    h.textContent = (sala.modo === "1v1" ? "Jugador " : "Equipo ") + eq + (tipo === "juego" ? " · " + total + " pts" : "");
+    caja.appendChild(h);
+    for (let k = 0; k < cap; k++){
+      const f = document.createElement("div"); f.className = "jug";
+      const m = mm[k];
+      if (!m){ f.textContent = "Esperando…"; f.classList.add("muted"); }
+      else {
+        const n = document.createElement("span"), d = document.createElement("span");
+        const ins = insigniaPorId(m.insignia);
+        pintarNombre(n, m.nombre, m.estilo, ins ? ins.emoji : "", null);
+        d.textContent = tipo === "lobby"
+          ? (m.listo ? "✔ listo" : "…") + (m.user_id === sala.host_id ? " 👑" : "")
+          : ((on.marcador[m.user_id] || 0) + " pts") + (on.respondieron.has(m.user_id) ? " ✔" : "");
+        f.append(n, d);
+      }
+      caja.appendChild(f);
+    }
+    return caja;
+  }));
+}
+
+function pintarLobby(){
+  $("lModo").textContent = sala.modo === "1v1" ? "1 vs 1" : "2 vs 2 · dos equipos";
+  $("lCodigo").textContent = sala.codigo;
+  pintarEquipos($("lEquipos"), "lobby");
+  const yo = miembros.find(m => m.user_id === perfil.id);
+  const llena = miembros.length === capacidad(), todos = llena && miembros.every(m => m.listo);
+  $("lListo").textContent = yo && yo.listo ? "Ya no estoy listo" : "¡Estoy listo!";
+  $("lEmpezar").hidden = !soyHost();
+  $("lEmpezar").disabled = !todos;
+  $("lEstado").textContent = !llena ? "Esperando jugadores (" + miembros.length + "/" + capacidad() + ")…"
+    : !todos ? "Esperando a que todos estén listos…"
+    : soyHost() ? "¡Todos listos! Puedes empezar." : "Esperando a que el anfitrión empiece…";
+  if (!$("lobby").classList.contains("activa")) mostrar("lobby");
+}
+
+// ---- Partida
+function construirPreguntaOnline(id){
+  const [pref, num] = String(id).split("-");
+  const nivel = PREFIJOS.indexOf(pref), idx = Number(num);
+  const q = nivel >= 0 ? BANCO[nivel][idx] : null;
+  if (!q) return null;
+  const [enunciado, ...opts] = q;
+  return { id, nivel, enunciado, explicacion: (EXPLICACIONES[nivel] || [])[idx] || "",
+           opciones: mezclar(opts.map((t, k) => ({ t, ok: k === 0 }))) };
+}
+
+function empezarPartidaOnline(){
+  on = { preguntas: (sala.preguntas || []).map(construirPreguntaOnline).filter(Boolean),
+         i: -1, puntos: 0, aciertos: 0, combo: 0, comboMax: 0, inicio: Date.now(),
+         marcador: {}, respondieron: new Set(), temporizador: null, fin: false,
+         bloqueada: true, revisadas: {}, eleccion: -2, finTs: 0, total: 1 };
+  miembros.forEach(m => { on.marcador[m.user_id] = 0; });
+  $("oNivel").textContent = ""; $("oProgreso").textContent = "";
+  $("oPregunta").textContent = "¡Prepárate! La partida está a punto de empezar…";
+  $("oRespuestas").replaceChildren(); $("oRevision").replaceChildren();
+  $("oBarraRel").style.width = "100%";
+  pintarEquipos($("oMarcador"), "juego");
+  mostrar("partidaOnline");
+}
+
+function manejarMensaje(m){
+  if (!on || on.fin) return;
+  if (m.tipo === "pregunta") mostrarPreguntaOnline(m.i);
+  else if (m.tipo === "respuesta"){
+    if (m.i !== on.i) return;
+    on.marcador[m.uid] = m.total; on.respondieron.add(m.uid);
+    pintarEquipos($("oMarcador"), "juego");
+    if (soyHost() && on.respondieron.size >= miembros.length) setTimeout(() => enviarRevision(m.i), 600);
+  }
+  else if (m.tipo === "revision") mostrarRevisionOnline(m.i);
+  else if (m.tipo === "fin") terminarOnline();
+}
+
+function enviarRevision(i){
+  if (!on || on.revisadas[i]) return;
+  on.revisadas[i] = true;
+  enviar({ tipo: "revision", i });
+}
+
+function mostrarPreguntaOnline(i){
+  const p = on.preguntas[i];
+  if (!p) return;
+  clearInterval(on.temporizador);
+  on.i = i; on.bloqueada = false; on.eleccion = -2; on.respondieron = new Set();
+  $("oNivel").textContent = NIVELES[p.nivel].titulo;
+  $("oProgreso").textContent = "Pregunta " + (i + 1) + " de " + on.preguntas.length;
+  $("oPregunta").textContent = p.enunciado;
+  $("oRevision").replaceChildren();
+  const simbolos = ["▲", "◆", "●", "■"];
+  $("oRespuestas").replaceChildren(...p.opciones.map((o, k) => {
+    const b = document.createElement("button");
+    b.className = "resp"; b.textContent = simbolos[k] + "  " + o.t;
+    b.onclick = () => responderOnline(k);
+    return b;
+  }));
+  pintarEquipos($("oMarcador"), "juego");
+  on.total = NIVELES[p.nivel].tiempo * 1000;
+  on.finTs = Date.now() + on.total;
+  $("oBarraRel").style.width = "100%";
+  on.temporizador = setInterval(() => {
+    const resto = Math.max(0, on.finTs - Date.now());
+    $("oBarraRel").style.width = (resto / on.total * 100) + "%";
+    if (resto === 0){ clearInterval(on.temporizador); if (!on.bloqueada) responderOnline(-1); }
+  }, 100);
+  // Si alguien no responde (o se desconecta), el anfitrión cierra la ronda pasado el tiempo
+  if (soyHost()) setTimeout(() => { if (on && on.i === i) enviarRevision(i); }, on.total + 3000);
+}
+
+function responderOnline(k){
+  if (on.bloqueada) return;
+  on.bloqueada = true; on.eleccion = k;
+  const p = on.preguntas[on.i], ok = k >= 0 && p.opciones[k].ok;
+  if (ok){
+    const fraccion = Math.max(0, on.finTs - Date.now()) / on.total;
+    on.puntos += 100 * NIVELES[p.nivel].mult + Math.round(50 * fraccion);
+    on.aciertos++; on.combo++; on.comboMax = Math.max(on.comboMax, on.combo);
+  } else on.combo = 0;
+  document.querySelectorAll("#oRespuestas .resp").forEach((b, idx) => { b.disabled = true; if (idx !== k) b.classList.add("apagada"); });
+  $("oRevision").textContent = "Respuesta enviada. Esperando al resto…";
+  enviar({ tipo: "respuesta", uid: perfil.id, i: on.i, total: on.puntos });
+}
+
+// Pausa de revisión: respuesta correcta + explicación. Solo el anfitrión avanza.
+function mostrarRevisionOnline(i){
+  if (i !== on.i) return;
+  clearInterval(on.temporizador);
+  on.bloqueada = true;
+  const p = on.preguntas[i];
+  document.querySelectorAll("#oRespuestas .resp").forEach((b, idx) => {
+    b.disabled = true; b.classList.remove("apagada");
+    if (p.opciones[idx].ok) b.classList.add("alert-success", "correcta");
+    else if (idx === on.eleccion) b.classList.add("alert-error");
+    else b.classList.add("apagada");
+  });
+  const rev = $("oRevision");
+  rev.replaceChildren();
+  const t = document.createElement("strong");
+  const miok = on.eleccion >= 0 && p.opciones[on.eleccion].ok;
+  t.textContent = miok ? "¡Correcto!" : on.eleccion === -1 ? "No respondiste a tiempo" : "Incorrecto";
+  const c = document.createElement("p"); c.textContent = "Respuesta correcta: " + p.opciones.find(o => o.ok).t;
+  rev.append(t, c);
+  if (p.explicacion){ const e = document.createElement("p"); e.textContent = "💡 " + p.explicacion; rev.appendChild(e); }
+  const ultima = i === on.preguntas.length - 1;
+  if (soyHost()){
+    const b = document.createElement("button");
+    b.className = "btn"; b.style.marginTop = "12px";
+    b.textContent = ultima ? "Ver resultados" : "Siguiente pregunta";
+    b.onclick = () => { b.disabled = true; enviar(ultima ? { tipo: "fin" } : { tipo: "pregunta", i: i + 1 }); };
+    rev.appendChild(b);
+  } else {
+    const w = document.createElement("p"); w.className = "muted"; w.textContent = "Esperando al anfitrión…";
+    rev.appendChild(w);
+  }
+  pintarEquipos($("oMarcador"), "juego");
+}
+
+async function terminarOnline(){
+  const o = on, idSala = sala.id;
+  o.fin = true; clearInterval(o.temporizador);
+  const yo = miembros.find(m => m.user_id === perfil.id);
+  const tot = eq => miembros.filter(m => m.equipo === eq).reduce((t, m) => t + (o.marcador[m.user_id] || 0), 0);
+  const a = tot("A"), b = tot("B");
+  const ganador = a === b ? "empate" : (a > b ? "A" : "B");
+  $("xTitulo").textContent = ganador === "empate" ? "¡Empate! 🤝"
+    : ganador === yo.equipo ? (sala.modo === "1v1" ? "¡Has ganado! 🏆" : "¡Victoria de tu equipo! 🏆") : "Derrota 😅 ¡Revancha!";
+  pintarEquipos($("xEquipos"), "juego");
+  $("xResumen").textContent = "Tus puntos: " + o.puntos + " · Aciertos: " + o.aciertos + "/" + o.preguntas.length;
+  $("xMsg").textContent = "Guardando tu resultado…";
+  mostrar("finOnline");
+  const { error } = await supabaseClient.rpc("registrar_resultado_online", {
+    p_sala: idSala, p_puntos: o.puntos, p_aciertos: o.aciertos,
+    p_segundos: Math.min(3600, Math.round((Date.now() - o.inicio) / 1000)), p_combo: o.comboMax });
+  if (error){ console.error("Supabase (online):", error.message); $("xMsg").textContent = "No se pudo guardar tu resultado: " + error.message; return; }
+  const fresco = await cargarPerfil(perfil.id);   // XP, nivel, racha y estadísticas al día
+  if (fresco){ perfil = fresco; pintarPerfilMenu(); }
+  $("xMsg").textContent = "+" + o.puntos + " XP · Nivel " + nivelDesdeXp(perfil.xp) + " · racha diaria: " + rachaActual() + " 🔥";
+}
+
+// ---- Menú de multijugador y sala de espera
+async function conectarSala(rpc, args){
+  $("mMsg").textContent = "Conectando…";
+  const { data, error } = await supabaseClient.rpc(rpc, args);
+  if (error){ $("mMsg").textContent = error.message; return; }
+  $("mMsg").textContent = "";
+  await entrarEnSala(Array.isArray(data) ? data[0].out_sala : data);
+}
+$("btnOnline").onclick = () => { $("mMsg").textContent = ""; mostrar("multi"); };
+$("mRapido").onclick = () => conectarSala("emparejar_rapido", {});
+$("mCrear1").onclick = () => conectarSala("crear_sala", { p_modo: "1v1", p_publica: false });
+$("mCrear2").onclick = () => conectarSala("crear_sala", { p_modo: "2v2", p_publica: false });
+$("mUnirse").onclick = () => {
+  const codigo = $("mCodigo").value.trim().toUpperCase();
+  if (!codigo){ $("mMsg").textContent = "Escribe el código de la sala."; return; }
+  conectarSala("unirse_sala", { p_codigo: codigo });
+};
+$("lCopiar").onclick = () => { if (navigator.clipboard) navigator.clipboard.writeText(sala.codigo); $("lMsg").textContent = "Código copiado."; };
+$("lListo").onclick = async () => {
+  const yo = miembros.find(m => m.user_id === perfil.id);
+  const { error } = await supabaseClient.rpc("marcar_listo", { p_sala: sala.id, p_listo: !(yo && yo.listo) });
+  if (error) $("lMsg").textContent = error.message; else refrescarSala();
+};
+$("lEmpezar").onclick = async () => {
+  $("lMsg").textContent = "";
+  // El anfitrión elige 10 preguntas (4 Rookie, 3 Normie, 3 Nerd) y las comparte con la sala
+  const porNivel = BANCO.map((b, n) => mezclar(b.map((_, i) => PREFIJOS[n] + "-" + i)));
+  const ids = [...porNivel[0].slice(0, 4), ...porNivel[1].slice(0, 3), ...porNivel[2].slice(0, 3)];
+  $("lEmpezar").disabled = true;
+  const { error } = await supabaseClient.rpc("iniciar_sala", { p_sala: sala.id, p_preguntas: ids });
+  if (error){ $("lMsg").textContent = error.message; $("lEmpezar").disabled = false; return; }
+  await refrescarSala();                                  // el anfitrión entra en la partida
+  setTimeout(() => enviar({ tipo: "pregunta", i: 0 }), 3000);   // margen para que todos estén listos
+};
+$("lSalir").onclick = async () => { await abandonarSala(); mostrar("multi"); };
+$("xVolver").onclick = async () => { await abandonarSala(); mostrar("multi"); };
+
 /* ============ 7. EVENTOS ============ */
 document.querySelectorAll(".modo").forEach(b => b.onclick = () => empezar(b.dataset.modo));
 $("kFiltro").onchange = () => pintarRanking($("kTabla"), null, $("kFiltro").value);
@@ -1305,13 +1669,15 @@ $("btnSalir").onclick = cerrarSesion;
 function irAlMenu(){
   if (juego){ clearInterval(juego.temporizador); juego.cancelada = true; }
   $("modalSalir").close();
+  abandonarSala();   // si estabas en una sala online, la deja
   mostrar("menu");
   pintarPerfilMenu();
   actualizarContadores();
 }
 $("btnInicio").onclick = () => {
-  const enPartida = juego && !juego.cancelada && juego.modo !== "estudio" &&
-    ($("juego").classList.contains("activa") || $("transicion").classList.contains("activa"));
+  const enPartida = (juego && !juego.cancelada && juego.modo !== "estudio" &&
+    ($("juego").classList.contains("activa") || $("transicion").classList.contains("activa"))) ||
+    (on && !on.fin && $("partidaOnline").classList.contains("activa"));
   if (enPartida) $("modalSalir").showModal(); else irAlMenu();
 };
 $("salirSi").onclick = irAlMenu;
