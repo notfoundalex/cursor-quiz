@@ -348,33 +348,23 @@ dialog{max-height:90vh;overflow:auto}
   <div class="panel">
     <h2>Multijugador online</h2>
     <p class="muted">Elige cómo quieres jugar:</p>
+    <label style="display:flex;gap:8px;align-items:center;margin:16px 0 0">
+      <input type="checkbox" id="mPublica"> Hacer pública la sala (aparece en «Salas abiertas»)
+    </label>
     <div class="modos">
       <button class="modo" id="mRapido"><strong>1 vs 1 · Emparejamiento rápido</strong><span>Te une con otro jugador que esté buscando partida.</span></button>
       <button class="modo" id="mCrear1"><strong>1 vs 1 · Crear sala</strong><span>Comparte el código con un amigo.</span></button>
       <button class="modo" id="mCrear2"><strong>2 vs 2 · Crear sala</strong><span>Cuatro jugadores en dos equipos (A y B).</span></button>
     </div>
     <label for="mCodigo">¿Tienes un código?</label>
-    <input type="text" id="mCodigo" maxlength="5" placeholder="ABCDE" autocomplete="off" style="text-transform:uppercase">
+    <input type="text" id="mCodigo" maxlength="6" placeholder="ABC234" autocomplete="off" style="text-transform:uppercase">
+    <p class="muted" id="mCheck" role="status"></p>
     <div class="fila"><button class="btn" id="mUnirse">Unirse a la sala</button></div>
-    <p class="error" id="mMsg"></p>
-
-    <hr style="border:0;border-top:1px solid var(--line);margin:24px 0">
-    <h3>Amigos e invitaciones</h3>
-    <div id="listaInvitacionesSala" style="display:grid;gap:8px;margin-bottom:16px"></div>
-
-    <label for="amBuscar">Buscar jugador por @username</label>
-    <div class="fila" style="margin-top:8px">
-      <input type="text" id="amBuscar" maxlength="20" placeholder="ej: alex_dev" autocomplete="off" style="flex:1">
-      <button class="btn sec" id="amBtnBuscar" type="button">Buscar</button>
-    </div>
-    <p class="muted" id="amMsg" role="status"></p>
-    <div id="amResultados" style="display:grid;gap:8px;margin-top:10px"></div>
-
-    <h4 style="margin:18px 0 8px;font-family:var(--mono)">Solicitudes pendientes</h4>
-    <div id="amSolicitudes" style="display:grid;gap:8px"></div>
-
-    <h4 style="margin:18px 0 8px;font-family:var(--mono)">Mis amigos</h4>
-    <div id="amLista" style="display:grid;gap:8px"></div>
+    <p class="error" id="mMsg" role="alert"></p>
+  </div>
+  <div class="panel">
+    <h3>Salas abiertas</h3>
+    <div class="modos" id="mSalas">Cargando…</div>
   </div>
 </section>
 
@@ -382,12 +372,13 @@ dialog{max-height:90vh;overflow:auto}
 <section id="lobby" class="pantalla">
   <div class="panel">
     <p class="muted" id="lModo"></p>
-    <h2>Código: <span class="codigo" id="lCodigo"></span></h2>
+    <p class="muted" style="margin:8px 0 0">Código de la sala</p>
+    <div class="codigo" id="lCodigo" style="font-size:clamp(2.4rem,10vw,4.5rem);line-height:1.1">······</div>
+    <p class="muted" id="lLink" style="word-break:break-all"></p>
     <div class="fila" style="margin-top:8px">
-      <button class="btn sec" id="lCopiar" type="button">Copiar código</button>
-      <button class="btn sec" id="lInvitarAmigo" type="button">Invitar amigo</button>
+      <button class="btn sec" id="lCopiar">Copiar código</button>
+      <button class="btn sec" id="lEnlace">Copiar enlace de invitación</button>
     </div>
-    <div id="lPanelAmigos" hidden style="margin-top:12px;padding:12px;background:var(--bg);border:1px solid var(--line);border-radius:10px"></div>
     <div class="marcador" id="lEquipos"></div>
     <p class="muted" id="lEstado"></p>
     <div class="fila">
@@ -630,7 +621,7 @@ const EXPLICACIONES = [
     "En la terminal, Ctrl/Cmd + K convierte una descripción en un comando.",
     "Auto Attached se adjunta sola al trabajar con archivos que coinciden con sus patrones.",
     "Auto deja que Cursor elija el modelo más adecuado por ti.",
-    "Con Privacy Mode tu código no se almacena ni se use para entrenar modelos.",
+    "Con Privacy Mode tu código no se almacena ni se usa para entrenar modelos.",
     "Ctrl/Cmd + I abre el panel del Agent.",
     "@Web permite que el chat consulte información actual de internet.",
     "Con código seleccionado, Ctrl/Cmd + L lo añade como contexto al chat.",
@@ -726,6 +717,7 @@ function mostrar(id){
   const sinBoton = id === "login" || id === "menu";   // en el resto de pantallas se puede volver al menú
   $("btnInicio").hidden = sinBoton;
   document.body.classList.toggle("con-inicio", !sinBoton);
+  if (id === "multi") iniciarSondeoSalas(); else detenerSondeoSalas();
   window.scrollTo(0, 0);
 }
 
@@ -883,6 +875,7 @@ async function manejarSesion(session){
   pintarPerfilMenu();
   actualizarContadores();
   if ($("login").classList.contains("activa")) mostrar("menu");
+  procesarInvitacionPendiente();
 }
 
 // ---- Datos online
@@ -1413,22 +1406,39 @@ async function abandonarSala(){
   await supabaseClient.rpc("salir_sala", { p_sala: id });
 }
 
-async function entrarEnSala(id){
+async function entrarEnSala(id, codigo, modo, creada){
   limpiarSala();
-  sala = { id };
-  canalDB = supabaseClient.channel("db-" + id)
-    .on("postgres_changes", { event: "INSERT", schema: "public", table: "sala_jugadores", filter: "sala_id=eq." + id }, refrescarSala)
-    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "sala_jugadores", filter: "sala_id=eq." + id }, refrescarSala)
-    .on("postgres_changes", { event: "DELETE", schema: "public", table: "sala_jugadores" },
-        pl => { if (pl.old && pl.old.sala_id === id) refrescarSala(); })
-    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "salas", filter: "id=eq." + id }, refrescarSala)
-    .subscribe();
-  canalJuego = supabaseClient.channel("juego-" + id, { config: { broadcast: { self: true } } })
-    .on("broadcast", { event: "msg" }, ({ payload }) => manejarMensaje(payload))
-    .subscribe();
-  // Red de seguridad por si se pierde algún aviso en tiempo real (solo mientras se espera en el lobby)
-  sondeoLobby = setInterval(() => { if (!on) refrescarSala(); }, 4000);
-  await refrescarSala();
+  sala = { id, codigo: codigo || "······", modo: modo || "1v1", host_id: creada ? perfil.id : null, estado: "espera" };
+  miembros = creada ? [{ user_id: perfil.id, equipo: "A", nombre: perfil.nombre, username: perfil.username,
+                         estilo: perfil.estilo_nombre, insignia: perfil.insignia_activa, listo: false }] : [];
+  $("lMsg").textContent = "";
+  if (creada) pintarLobby();   // el código se ve al instante, sin esperar a la base de datos
+  else {
+    $("lCodigo").textContent = sala.codigo; $("lLink").textContent = "";
+    $("lEquipos").replaceChildren(); $("lEstado").textContent = "Conectando con la sala…";
+    mostrar("lobby");
+  }
+  try {
+    canalDB = supabaseClient.channel("db-" + id)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "sala_jugadores", filter: "sala_id=eq." + id }, refrescarSala)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "sala_jugadores", filter: "sala_id=eq." + id }, refrescarSala)
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "sala_jugadores" },
+          pl => { if (pl.old && pl.old.sala_id === id) refrescarSala(); })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "salas", filter: "id=eq." + id }, refrescarSala)
+      .subscribe(estado => {
+        if (estado === "CHANNEL_ERROR" || estado === "TIMED_OUT")
+          $("lMsg").textContent = "Aviso: el tiempo real no conecta; la sala se actualizará cada pocos segundos.";
+      });
+    canalJuego = supabaseClient.channel("juego-" + id, { config: { broadcast: { self: true } } })
+      .on("broadcast", { event: "msg" }, ({ payload }) => manejarMensaje(payload))
+      .subscribe();
+    // Red de seguridad por si se pierde algún aviso en tiempo real (solo mientras se espera en el lobby)
+    sondeoLobby = setInterval(() => { if (!on) refrescarSala(); }, 4000);
+    await refrescarSala();
+  } catch (e){
+    console.error("Supabase (entrar en sala):", e);
+    $("lMsg").textContent = "Error al conectar con la sala: " + textoError(e);
+  }
 }
 
 function salirLocalSala(texto){
@@ -1446,9 +1456,16 @@ async function refrescarSala(){
     supabaseClient.from("sala_jugadores").select("*").eq("sala_id", id).order("unido_at")
   ]);
   if (!sala || sala.id !== id) return;
+  if (rs.error || rm.error){
+    const e = rs.error || rm.error;
+    console.error("Supabase (leer sala):", e.message);
+    $("lMsg").textContent = "No se pudo leer la sala: " + textoError(e);
+    return;
+  }
   const s = rs.data, m = rm.data || [];
   if (!s || !m.some(x => x.user_id === perfil.id)){ salirLocalSala("La sala se ha cerrado."); return; }
   sala = s; miembros = m;
+  if ($("lMsg").textContent.startsWith("No se pudo leer")) $("lMsg").textContent = "";
   if (s.estado === "jugando" && !on) empezarPartidaOnline();
   else if (!on) pintarLobby();
 }
@@ -1470,7 +1487,7 @@ function pintarEquipos(el, tipo){
       else {
         const n = document.createElement("span"), d = document.createElement("span");
         const ins = insigniaPorId(m.insignia);
-        pintarNombre(n, m.nombre, m.estilo, ins ? ins.emoji : "", null);
+        pintarNombre(n, m.nombre, m.estilo, ins ? ins.emoji : "", m.username);
         d.textContent = tipo === "lobby"
           ? (m.listo ? "✔ listo" : "…") + (m.user_id === sala.host_id ? " 👑" : "")
           : ((on.marcador[m.user_id] || 0) + " pts") + (on.respondieron.has(m.user_id) ? " ✔" : "");
@@ -1485,6 +1502,7 @@ function pintarEquipos(el, tipo){
 function pintarLobby(){
   $("lModo").textContent = sala.modo === "1v1" ? "1 vs 1" : "2 vs 2 · dos equipos";
   $("lCodigo").textContent = sala.codigo;
+  $("lLink").textContent = urlInvitacion();
   pintarEquipos($("lEquipos"), "lobby");
   const yo = miembros.find(m => m.user_id === perfil.id);
   const llena = miembros.length === capacidad(), todos = llena && miembros.every(m => m.listo);
@@ -1641,182 +1659,113 @@ async function terminarOnline(){
 }
 
 // ---- Menú de multijugador y sala de espera
+// Traduce los errores técnicos de Supabase a mensajes que se entienden
+function textoError(e){
+  const m = (e && e.message) || String(e);
+  if (/Could not find the function|schema cache/i.test(m)) return "falta instalar el SQL de multijugador en Supabase (función no encontrada).";
+  if (/permission denied|row-level security/i.test(m)) return "Supabase ha denegado el permiso (revisa los GRANT y las políticas RLS del SQL).";
+  if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return "no hay conexión con Supabase. Revisa tu internet.";
+  return m;
+}
+
+const urlInvitacion = () => location.origin + location.pathname + "?sala=" + sala.codigo;
+
+async function copiar(texto, aviso){
+  try { await navigator.clipboard.writeText(texto); }
+  catch (e){
+    const t = document.createElement("textarea");
+    t.value = texto; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove();
+  }
+  $("lMsg").textContent = aviso;
+}
+
+// Crea una sala o se une a una (rpc = crear_sala | unirse_sala | emparejar_rapido)
 async function conectarSala(rpc, args){
-  $("mMsg").textContent = "Conectando…";
-  const { data, error } = await supabaseClient.rpc(rpc, args);
-  if (error){ $("mMsg").textContent = error.message; return; }
-  $("mMsg").textContent = "";
-  await entrarEnSala(Array.isArray(data) ? data[0].out_sala : data);
+  $("mMsg").textContent = rpc === "crear_sala" ? "Creando la sala…" : "Entrando en la sala…";
+  try {
+    const { data, error } = await supabaseClient.rpc(rpc, args);
+    if (error) throw error;
+    const fila = Array.isArray(data) ? data[0] : data;
+    const id = typeof fila === "object" ? fila.out_sala : fila;
+    const codigo = typeof fila === "object" ? fila.out_codigo : (args.p_codigo || null);
+    $("mMsg").textContent = "";
+    await entrarEnSala(id, codigo, args.p_modo, rpc === "crear_sala");
+  } catch (e){
+    console.error("Supabase (" + rpc + "):", e);
+    $("mMsg").textContent = "No se pudo completar: " + textoError(e);
+  }
 }
 
-// ---- Amigos e invitaciones a sala
-function renderFilaUsuario(pr, textoBoton, claseBoton, onAccion){
-  const fila = document.createElement("div");
-  fila.className = "jug";
-  const sp = document.createElement("span");
-  pintarNombre(sp, pr.nombre, pr.estilo_nombre, "", pr.username);
-  fila.append(sp);
-  if (textoBoton && onAccion){
-    const btn = document.createElement("button");
-    btn.className = claseBoton || "btn sec";
-    btn.style.padding = "6px 12px";
-    btn.type = "button";
-    btn.textContent = textoBoton;
-    btn.onclick = onAccion;
-    fila.append(btn);
-  }
-  return fila;
-}
-
-async function cargarAmigosYInvitaciones(){
-  if (!supabaseClient || !perfil) return;
-
-  // 1. Invitaciones pendientes a sala
-  const { data: invs } = await supabaseClient
-    .from("invitaciones_sala")
-    .select("id, sala_id, remitente_id, estado")
-    .eq("destinatario_id", perfil.id)
-    .eq("estado", "pendiente");
-
-  const contInv = $("listaInvitacionesSala");
-  if (contInv){
-    contInv.replaceChildren();
-    if (invs && invs.length){
-      const idsSalas = [...new Set(invs.map(x => x.sala_id))];
-      const idsRem = [...new Set(invs.map(x => x.remitente_id))];
-      const [{ data: salasData }, { data: profsData }] = await Promise.all([
-        supabaseClient.from("salas").select("id, codigo, modo, estado").in("id", idsSalas),
-        supabaseClient.from("profiles").select("id, nombre, username").in("id", idsRem)
-      ]);
-      const mapaSalas = new Map((salasData || []).map(s => [s.id, s]));
-      const mapaProfs = new Map((profsData || []).map(p => [p.id, p]));
-
-      invs.forEach(inv => {
-        const s = mapaSalas.get(inv.sala_id);
-        const rem = mapaProfs.get(inv.remitente_id);
-        if (!s || s.estado !== "esperando") return;
-        const fila = document.createElement("div");
-        fila.className = "jug";
-        const txt = document.createElement("span");
-        txt.textContent = (rem?.nombre || rem?.username || "Jugador") + " te invita a " + s.modo + " (Código: " + s.codigo + ")";
-        const btn = document.createElement("button");
-        btn.className = "btn";
-        btn.style.padding = "6px 12px";
-        btn.type = "button";
-        btn.textContent = "Unirme";
-        btn.onclick = async () => {
-          await supabaseClient.from("invitaciones_sala").update({ estado: "aceptada" }).eq("id", inv.id);
-          await conectarSala("unirse_sala", { p_codigo: s.codigo });
-        };
-        fila.append(txt, btn);
-        contInv.appendChild(fila);
-      });
-    }
-  }
-
-  // 2. Amistades
-  const { data: rels } = await supabaseClient
-    .from("amistades")
-    .select("id, solicitante_id, receptor_id, estado")
-    .or(`solicitante_id.eq.${perfil.id},receptor_id.eq.${perfil.id}`)
-    .neq("estado", "rechazada");
-
-  const otrosIds = (rels || []).map(r => r.solicitante_id === perfil.id ? r.receptor_id : r.solicitante_id);
-  const { data: amigosProfs } = otrosIds.length
-    ? await supabaseClient.from("profiles").select("id, nombre, username, estilo_nombre, insignia_activa").in("id", otrosIds)
-    : { data: [] };
-  const pMap = new Map((amigosProfs || []).map(p => [p.id, p]));
-
-  const solCont = $("amSolicitudes");
-  const listCont = $("amLista");
-  const panelLobby = $("lPanelAmigos");
-  if (solCont) solCont.replaceChildren();
-  if (listCont) listCont.replaceChildren();
-  if (panelLobby) panelLobby.replaceChildren();
-
-  const aceptados = [];
-  (rels || []).forEach(r => {
-    const otroId = r.solicitante_id === perfil.id ? r.receptor_id : r.solicitante_id;
-    const pr = pMap.get(otroId) || { id: otroId, nombre: "Jugador", username: null };
-    if (r.estado === "pendiente" && r.receptor_id === perfil.id && solCont){
-      solCont.append(renderFilaUsuario(pr, "Aceptar", "btn", async () => {
-        await supabaseClient.from("amistades").update({ estado: "aceptada" }).eq("id", r.id);
-        cargarAmigosYInvitaciones();
-      }));
-    } else if (r.estado === "aceptada"){
-      aceptados.push(pr);
-    }
-  });
-
-  if (!aceptados.length){
-    if (listCont) listCont.innerHTML = '<span class="muted">Aún no tienes amigos agregados.</span>';
-    if (panelLobby) panelLobby.innerHTML = '<span class="muted">Aún no tienes amigos agregados.</span>';
-    return;
-  }
-
-  aceptados.forEach(pr => {
-    if (listCont) listCont.append(renderFilaUsuario(pr, null, null, null));
-    if (panelLobby && sala && sala.id){
-      panelLobby.append(renderFilaUsuario(pr, "Invitar", "btn sec", async () => {
-        const { error } = await supabaseClient.from("invitaciones_sala").insert({
-          sala_id: sala.id,
-          remitente_id: perfil.id,
-          destinatario_id: pr.id,
-          estado: "pendiente"
-        });
-        $("lMsg").textContent = error ? error.message : "Invitación enviada a " + (pr.nombre || pr.username) + ".";
-      }));
-    }
-  });
-}
-
-async function buscarUsuarioPorUsername(){
-  const q = ($("amBuscar")?.value || "").trim().replace(/^@/, "").toLowerCase();
-  if (!q){ $("amMsg").textContent = "Escribe un @username para buscar."; return; }
-  $("amMsg").textContent = "Buscando…";
-  const { data, error } = await supabaseClient
-    .from("profiles")
-    .select("id, nombre, username, estilo_nombre")
-    .ilike("username", `%${q}%`)
-    .neq("id", perfil.id)
-    .limit(6);
-
-  const cont = $("amResultados");
-  if (!cont) return;
-  cont.replaceChildren();
-  if (error || !data || !data.length){
-    $("amMsg").textContent = "No se encontraron usuarios con ese @username.";
-    return;
-  }
-  $("amMsg").textContent = "";
-  data.forEach(u => {
-    cont.append(renderFilaUsuario(u, "Agregar", "btn sec", async () => {
-      const { error: err } = await supabaseClient.from("amistades").insert({
-        solicitante_id: perfil.id,
-        receptor_id: u.id,
-        estado: "pendiente"
-      });
-      $("amMsg").textContent = err ? "Ya existe una solicitud o no se pudo enviar." : "Solicitud enviada a @" + u.username + ".";
-      cargarAmigosYInvitaciones();
-    }));
-  });
-}
-
-$("btnOnline").onclick = () => { $("mMsg").textContent = ""; cargarAmigosYInvitaciones(); mostrar("multi"); };
-$("amBtnBuscar").onclick = buscarUsuarioPorUsername;
-$("lInvitarAmigo").onclick = () => {
-  $("lPanelAmigos").hidden = !$("lPanelAmigos").hidden;
-  if (!$("lPanelAmigos").hidden) cargarAmigosYInvitaciones();
+// Validación instantánea del código mientras se escribe
+let validando = null;
+$("mCodigo").oninput = () => {
+  const v = $("mCodigo").value = $("mCodigo").value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  clearTimeout(validando);
+  $("mCheck").textContent = "";
+  if (v.length < 6) return;
+  validando = setTimeout(async () => {
+    const { data, error } = await supabaseClient.rpc("consultar_sala", { p_codigo: v });
+    if ($("mCodigo").value !== v) return;
+    if (error){ $("mCheck").textContent = "No se pudo comprobar el código: " + textoError(error); return; }
+    const r = data[0];
+    $("mCheck").textContent = !r.existe ? "❌ Esa sala no existe."
+      : r.estado !== "espera" ? "⛔ La partida ya ha empezado."
+      : r.ocupados >= r.capacidad ? "⛔ La sala está llena."
+      : "✅ Sala " + (r.modo === "1v1" ? "1 vs 1" : "2 vs 2") + " · " + r.ocupados + "/" + r.capacidad + " jugadores";
+  }, 300);
 };
+
+// Lista de salas públicas abiertas (se refresca sola cada 3 s mientras estás en esta pantalla)
+let intervaloSalas = null;
+async function cargarSalasPublicas(){
+  const caja = $("mSalas");
+  const { data, error } = await supabaseClient.rpc("listar_salas_publicas");
+  if (!$("multi").classList.contains("activa")) return;
+  if (error){ caja.textContent = "No se pudo cargar la lista: " + textoError(error); return; }
+  if (!data.length){ caja.textContent = "No hay salas abiertas ahora mismo. ¡Crea una pública!"; return; }
+  caja.replaceChildren(...data.map(sa => {
+    const b = document.createElement("button");
+    b.className = "modo";
+    const t = document.createElement("strong");
+    t.textContent = (sa.modo === "1v1" ? "1 vs 1" : "2 vs 2") + " · " + sa.anfitrion;
+    const d = document.createElement("span");
+    d.textContent = sa.ocupados + "/" + sa.capacidad + " jugadores · código " + sa.codigo;
+    b.append(t, d);
+    b.onclick = () => conectarSala("unirse_sala", { p_codigo: sa.codigo });
+    return b;
+  }));
+}
+function iniciarSondeoSalas(){ detenerSondeoSalas(); cargarSalasPublicas(); intervaloSalas = setInterval(cargarSalasPublicas, 3000); }
+function detenerSondeoSalas(){ clearInterval(intervaloSalas); }
+
+// Enlace de invitación (?sala=CODIGO): se guarda por si hay que iniciar sesión antes
+let salaPendiente = null;
+try {
+  const c = (new URLSearchParams(location.search).get("sala") || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (c) sessionStorage.setItem("salaPendiente", c);
+  salaPendiente = sessionStorage.getItem("salaPendiente");
+} catch (e) {}
+function procesarInvitacionPendiente(){
+  if (!salaPendiente) return;
+  const c = salaPendiente;
+  salaPendiente = null;
+  try { sessionStorage.removeItem("salaPendiente"); history.replaceState(null, "", location.pathname); } catch (e) {}
+  mostrar("multi");
+  $("mCodigo").value = c;
+  conectarSala("unirse_sala", { p_codigo: c });
+}
+
+$("btnOnline").onclick = () => { $("mMsg").textContent = ""; mostrar("multi"); };
 $("mRapido").onclick = () => conectarSala("emparejar_rapido", {});
-$("mCrear1").onclick = () => conectarSala("crear_sala", { p_modo: "1v1", p_publica: false });
-$("mCrear2").onclick = () => conectarSala("crear_sala", { p_modo: "2v2", p_publica: false });
+$("mCrear1").onclick = () => conectarSala("crear_sala", { p_modo: "1v1", p_publica: $("mPublica").checked });
+$("mCrear2").onclick = () => conectarSala("crear_sala", { p_modo: "2v2", p_publica: $("mPublica").checked });
 $("mUnirse").onclick = () => {
   const codigo = $("mCodigo").value.trim().toUpperCase();
   if (!codigo){ $("mMsg").textContent = "Escribe el código de la sala."; return; }
   conectarSala("unirse_sala", { p_codigo: codigo });
 };
-$("lCopiar").onclick = () => { if (navigator.clipboard) navigator.clipboard.writeText(sala.codigo); $("lMsg").textContent = "Código copiado."; };
+$("lCopiar").onclick = () => copiar(sala.codigo, "Código copiado.");
+$("lEnlace").onclick = () => copiar(urlInvitacion(), "Enlace de invitación copiado.");
 $("lListo").onclick = async () => {
   const yo = miembros.find(m => m.user_id === perfil.id);
   const { error } = await supabaseClient.rpc("marcar_listo", { p_sala: sala.id, p_listo: !(yo && yo.listo) });
@@ -1917,6 +1866,3 @@ if (supabaseClient){
 </script>
 </body>
 </html>
-```[cite: 1]
-
-Recuerda que para que funcionen la búsqueda de amigos, las solicitudes y las invitaciones a sala también debes haber ejecutado el SQL de `amistades` e `invitaciones_sala` en el SQL Editor de Supabase. Si al subirlo a GitHub y probarlo notas cualquier fallo, dime qué pasa y lo ajustamos.
