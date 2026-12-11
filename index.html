@@ -241,6 +241,13 @@ dialog{max-height:90vh;overflow:auto}
 .jug{display:flex;justify-content:space-between;gap:8px;padding:4px 0;font-size:clamp(1rem,1.6vw,1.3rem)}
 .revision:empty{display:none}
 
+/* ---- Amigos ---- */
+.fila-amigo{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.fila-amigo .info{flex:1;min-width:140px}
+.fila-amigo button{padding:8px 12px;background:var(--line)}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block;background:var(--line);flex:none}
+.dot.on{background:#2ecc71;box-shadow:0 0 8px #2ecc71}
+
 /* Accesibilidad: sin animaciones si el sistema lo pide */
 @media (prefers-reduced-motion:reduce){
   .pantalla.activa,.alert-success,.alert-error{animation:none}
@@ -291,6 +298,7 @@ dialog{max-height:90vh;overflow:auto}
   <div class="fila">
     <button class="btn sec" id="verRanking">Ver clasificación</button>
     <button class="btn" id="btnOnline">Multijugador online</button>
+    <button class="btn sec" id="btnAmigos">Amigos</button>
     <button class="btn sec" id="btnPerfil">Mi perfil</button>
     <button class="btn sec" id="btnInsignias">Insignias</button>
     <button class="btn sec" id="btnFeedback">Cajón de mejoras</button>
@@ -384,6 +392,7 @@ dialog{max-height:90vh;overflow:auto}
     <div class="fila">
       <button class="btn" id="lListo">¡Estoy listo!</button>
       <button class="btn" id="lEmpezar" hidden>Empezar partida</button>
+      <button class="btn sec" id="lInvitar">Invitar amigo</button>
       <button class="btn sec" id="lSalir">Salir de la sala</button>
     </div>
     <p class="error" id="lMsg"></p>
@@ -411,6 +420,20 @@ dialog{max-height:90vh;overflow:auto}
     <p class="muted" id="xMsg"></p>
     <div class="fila"><button class="btn" id="xVolver">Volver</button></div>
   </div>
+</section>
+
+<!-- Amigos -->
+<section id="amigos" class="pantalla">
+  <div class="panel">
+    <h2>Amigos</h2>
+    <label for="aBuscar">Buscar por @username</label>
+    <input type="text" id="aBuscar" maxlength="21" placeholder="@usuario" autocomplete="off">
+    <div class="fila"><button class="btn" id="aBuscarBtn">Buscar</button></div>
+    <div id="aResultado"></div>
+    <p class="muted" id="aMsg" role="status"></p>
+  </div>
+  <div class="panel"><h3>Solicitudes recibidas</h3><div id="aRecibidas"></div></div>
+  <div class="panel"><h3>Mis amigos</h3><div id="aLista"></div></div>
 </section>
 
 <!-- Mi perfil -->
@@ -486,6 +509,25 @@ dialog{max-height:90vh;overflow:auto}
   <div class="fila">
     <button class="btn sec" id="insQuitar">Quitar insignia</button>
     <button class="btn" id="insCerrar">Cerrar</button>
+  </div>
+</dialog>
+
+<!-- Invitar amigos a la sala -->
+<dialog id="modalInvitar">
+  <h2>Invitar amigo</h2>
+  <p class="muted">Solo se puede invitar a amigos conectados.</p>
+  <div id="iLista"></div>
+  <p class="muted" id="iMsg" role="status"></p>
+  <div class="fila"><button class="btn" id="iCerrar">Cerrar</button></div>
+</dialog>
+
+<!-- Invitación recibida -->
+<dialog id="modalInvitacion">
+  <h2>Te han invitado 🎮</h2>
+  <p id="invTexto"></p>
+  <div class="fila">
+    <button class="btn" id="invUnirse">Unirme</button>
+    <button class="btn sec" id="invRechazar">Ahora no</button>
   </div>
 </dialog>
 
@@ -859,6 +901,7 @@ async function cargarPerfil(userId){
 async function manejarSesion(session){
   if (!session){
     perfil = null;
+    detenerSocial();
     $("btnGoogle").disabled = false;
     $("loginMsg").textContent = "";
     mostrar("login");
@@ -875,6 +918,7 @@ async function manejarSesion(session){
   pintarPerfilMenu();
   actualizarContadores();
   if ($("login").classList.contains("activa")) mostrar("menu");
+  iniciarSocial();
   procesarInvitacionPendiente();
 }
 
@@ -1785,8 +1829,168 @@ $("lEmpezar").onclick = async () => {
 $("lSalir").onclick = async () => { await abandonarSala(); mostrar("multi"); };
 $("xVolver").onclick = async () => { await abandonarSala(); mostrar("multi"); };
 
+/* ============ 9. AMIGOS, PRESENCIA E INVITACIONES ============
+   - Amistades y solicitudes: tabla "amistades" (se gestiona con funciones del servidor).
+   - "En línea": Supabase Presence (canal compartido "presencia").
+   - Invitaciones: tabla "invitaciones" + Postgres Changes: llegan al instante y se entra con un clic.
+   Las salas por código siguen funcionando igual. */
+let amistades = [], enLinea = new Set(), canalPresencia = null, canalSocial = null, invActual = null;
+
+const enAmigos = () => $("amigos").classList.contains("activa");
+const textoMuted = t => { const p = document.createElement("span"); p.className = "muted"; p.textContent = t; return p; };
+
+function botonAccion(texto, accion){
+  const b = document.createElement("button");
+  b.textContent = texto;
+  b.onclick = async () => { b.disabled = true; await accion(); };
+  return b;
+}
+
+// Una fila con punto de conexión, nombre con su estilo, insignia, @username y botones
+function filaAmigo(a, ...botones){
+  const f = document.createElement("div"); f.className = "fila-amigo";
+  const punto = document.createElement("span");
+  punto.className = "dot" + (a.estado === "aceptada" && enLinea.has(a.user_id) ? " on" : "");
+  const info = document.createElement("div"); info.className = "info";
+  const ins = insigniaPorId(a.insignia);
+  pintarNombre(info, a.nombre, a.estilo, ins ? ins.emoji : "", a.username);
+  f.append(punto, info, ...botones);
+  return f;
+}
+
+async function cargarAmistades(){
+  if (!supabaseClient || !perfil) return;
+  const { data, error } = await supabaseClient.rpc("listar_amistades");
+  if (error){ console.error("Supabase (amigos):", error.message); $("aMsg").textContent = "No se pudo cargar tu lista: " + textoError(error); return; }
+  amistades = data || [];
+  const nuevas = amistades.filter(a => a.estado === "pendiente" && !a.soy_emisor).length;
+  $("btnAmigos").textContent = nuevas ? "Amigos (" + nuevas + ")" : "Amigos";
+  if (enAmigos()) pintarAmigos();
+  if ($("modalInvitar").open) pintarInvitar();
+}
+
+function pintarAmigos(){
+  const recibidas = amistades.filter(a => a.estado === "pendiente" && !a.soy_emisor);
+  const resto = amistades.filter(a => !(a.estado === "pendiente" && !a.soy_emisor));
+  $("aRecibidas").replaceChildren(...(recibidas.length
+    ? recibidas.map(a => filaAmigo(a,
+        botonAccion("Aceptar", () => accionAmigos("responder_solicitud", { p_id: a.id, p_aceptar: true }, "¡Amigo añadido!")),
+        botonAccion("Rechazar", () => accionAmigos("responder_solicitud", { p_id: a.id, p_aceptar: false }, "Solicitud rechazada."))))
+    : [textoMuted("No tienes solicitudes pendientes.")]));
+  $("aLista").replaceChildren(...(resto.length
+    ? resto.map(a => a.estado === "pendiente"
+        ? filaAmigo(a, textoMuted("Solicitud enviada"), botonAccion("Cancelar", () => accionAmigos("eliminar_amistad", { p_id: a.id }, "Solicitud cancelada.")))
+        : filaAmigo(a, botonAccion("Eliminar", () => accionAmigos("eliminar_amistad", { p_id: a.id }, "Amigo eliminado."))))
+    : [textoMuted("Aún no tienes amigos. Búscalos por su @username.")]));
+}
+
+async function accionAmigos(rpc, args, textoOk){
+  const { error } = await supabaseClient.rpc(rpc, args);
+  $("aMsg").textContent = error ? textoError(error) : textoOk;
+  await cargarAmistades();
+}
+
+async function buscarAmigo(){
+  const q = $("aBuscar").value.trim();
+  $("aResultado").replaceChildren();
+  $("aMsg").textContent = "";
+  if (!q){ $("aMsg").textContent = "Escribe un @username."; return; }
+  const { data, error } = await supabaseClient.rpc("buscar_usuario", { p_username: q });
+  if (error){ $("aMsg").textContent = textoError(error); return; }
+  if (!data.length){ $("aMsg").textContent = "No existe ningún usuario con ese @username."; return; }
+  const u = data[0];
+  const accion = u.relacion === "amigo" ? textoMuted("Ya sois amigos")
+    : u.relacion === "enviada" ? textoMuted("Solicitud enviada")
+    : botonAccion(u.relacion === "recibida" ? "Aceptar solicitud" : "Añadir amigo", async () => {
+        await accionAmigos("enviar_solicitud", { p_user: u.user_id }, u.relacion === "recibida" ? "¡Amigo añadido!" : "Solicitud enviada.");
+        $("aResultado").replaceChildren();
+      });
+  $("aResultado").replaceChildren(filaAmigo({ user_id: u.user_id, nombre: u.nombre, username: u.username,
+                                              estilo: u.estilo, insignia: u.insignia, estado: "busqueda" }, accion));
+}
+
+// ---- Invitar desde el lobby
+function pintarInvitar(){
+  const amigos = amistades.filter(a => a.estado === "aceptada");
+  $("iLista").replaceChildren(...(amigos.length
+    ? amigos.map(a => filaAmigo(a, enLinea.has(a.user_id)
+        ? botonAccion("Invitar", async () => {
+            const { error } = await supabaseClient.rpc("invitar_amigo", { p_amigo: a.user_id });
+            $("iMsg").textContent = error ? textoError(error) : "Invitación enviada a " + a.nombre + ".";
+          })
+        : textoMuted("desconectado")))
+    : [textoMuted("Aún no tienes amigos. Añádelos desde el menú → Amigos.")]));
+}
+
+// ---- Invitación recibida
+function mostrarInvitacion(inv){
+  if (!inv || (on && !on.fin)) return;                                     // no interrumpe una partida online
+  if (Date.now() - new Date(inv.created_at).getTime() > 600000) return;   // caduca a los 10 min
+  invActual = inv;
+  $("invTexto").textContent = inv.de_nombre + " te invita a una sala " + (inv.modo === "1v1" ? "1 vs 1" : "2 vs 2") + " (código " + inv.codigo + ").";
+  if (!$("modalInvitacion").open) $("modalInvitacion").showModal();
+}
+function cerrarInvitacion(){
+  if (invActual) supabaseClient.rpc("borrar_invitacion", { p_id: invActual.id });
+  invActual = null;
+  $("modalInvitacion").close();
+}
+async function cargarInvitacionesPendientes(){
+  const { data } = await supabaseClient.from("invitaciones").select("*")
+    .gt("created_at", new Date(Date.now() - 600000).toISOString()).order("created_at", { ascending: false }).limit(1);
+  if (data && data[0]) mostrarInvitacion(data[0]);
+}
+
+// ---- Arranque y parada (al iniciar y cerrar sesión)
+function iniciarSocial(){
+  detenerSocial();
+  canalPresencia = supabaseClient.channel("presencia", { config: { presence: { key: perfil.id } } })
+    .on("presence", { event: "sync" }, () => {
+      enLinea = new Set(Object.keys(canalPresencia.presenceState()));
+      if (enAmigos()) pintarAmigos();
+      if ($("modalInvitar").open) pintarInvitar();
+    })
+    .subscribe(async estado => { if (estado === "SUBSCRIBED") await canalPresencia.track({ en_linea: true }); });
+  let ch = supabaseClient.channel("social-" + perfil.id);
+  ["para", "de"].forEach(col => ["INSERT", "UPDATE"].forEach(ev => {
+    ch = ch.on("postgres_changes", { event: ev, schema: "public", table: "amistades", filter: col + "=eq." + perfil.id }, cargarAmistades);
+  }));
+  canalSocial = ch
+    .on("postgres_changes", { event: "DELETE", schema: "public", table: "amistades" }, cargarAmistades)
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "invitaciones", filter: "para=eq." + perfil.id },
+        pl => mostrarInvitacion(pl.new))
+    .subscribe();
+  cargarAmistades();
+  cargarInvitacionesPendientes();
+}
+function detenerSocial(){
+  if (canalPresencia) supabaseClient.removeChannel(canalPresencia);
+  if (canalSocial) supabaseClient.removeChannel(canalSocial);
+  canalPresencia = canalSocial = null; enLinea = new Set(); amistades = []; invActual = null;
+}
+
+$("btnAmigos").onclick = async () => {
+  $("aMsg").textContent = ""; $("aResultado").replaceChildren();
+  mostrar("amigos");
+  await cargarAmistades();
+};
+$("aBuscarBtn").onclick = buscarAmigo;
+$("aBuscar").onkeydown = e => { if (e.key === "Enter") buscarAmigo(); };
+$("lInvitar").onclick = async () => { $("iMsg").textContent = ""; pintarInvitar(); $("modalInvitar").showModal(); await cargarAmistades(); };
+$("iCerrar").onclick = () => $("modalInvitar").close();
+$("invRechazar").onclick = cerrarInvitacion;
+$("invUnirse").onclick = () => {
+  const inv = invActual;
+  cerrarInvitacion();
+  if (!inv) return;
+  if (juego){ clearInterval(juego.temporizador); juego.cancelada = true; }   // deja una partida individual en curso
+  mostrar("multi");
+  conectarSala("unirse_sala", { p_codigo: inv.codigo });
+};
+
 /* ============ 7. EVENTOS ============ */
-document.querySelectorAll(".modo").forEach(b => b.onclick = () => empezar(b.dataset.modo));
+// Solo los 3 botones de partida individual (los que tienen data-modo), no los del multijugador
+document.querySelectorAll(".modo[data-modo]").forEach(b => b.onclick = () => empezar(b.dataset.modo));
 $("kFiltro").onchange = () => pintarRanking($("kTabla"), null, $("kFiltro").value);
 $("verRanking").onclick = () => { $("kFiltro").value = "todos"; pintarRanking($("kTabla")); actualizarContadores(); mostrar("ranking"); };
 $("kVolver").onclick = () => mostrar("menu");
